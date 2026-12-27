@@ -189,18 +189,22 @@ enum JITApps {
     }
 
     /// What `mode` comes to for an app called `appName`, on a device that does
-    /// or doesn't need regions prepared.
+    /// or doesn't need regions prepared. `bundleID` is that of the app the
+    /// debugger attaches to, and `requests` what was found in its code
+    /// (`JITCodeScan`), empty when it wasn't read.
     static func resolve(_ mode: JITMode, appName: String, bundleID: String = "",
-                        preparesRegions: Bool) -> JITProtocol {
+                        preparesRegions: Bool, requests: Set<JITRequest> = []) -> JITProtocol {
         // Without TXM, being debugged is all any app needs: attached and let
         // go at once, whatever was picked.
         guard preparesRegions else { return .detach }
         switch mode {
         case .automatic:
-            if let known = knownProtocol(forBundleID: bundleID) { return known }
+            // LiveContainer makes the universal calls, whatever runs in it.
+            if let known = knownProtocol(forBundleID: bundleID) ?? knownProtocol(forName: appName) { return known }
             // An app that isn't on the list most likely makes the universal
-            // calls, which apps written for iOS 26 make.
-            return knownProtocol(forName: appName) ?? .universal
+            // calls, which apps written for iOS 26 make, unless its code has
+            // the legacy call alone.
+            return requests == [.legacy] ? .legacy(regions: 1) : .universal
         case .universal:
             return .universal
         case .legacy:
@@ -389,6 +393,8 @@ final class JITSession: @unchecked Sendable {
     }
 
     let bundleID: String
+    /// The app inside LiveContainer to open, when `bundleID` is LiveContainer's.
+    let guest: LiveContainerApp?
     let name: String
     let jitProtocol: JITProtocol
     private let target: JITTarget
@@ -430,10 +436,11 @@ final class JITSession: @unchecked Sendable {
     /// LiveContainer runs in a multitask window, instead of opening the app.
     private let attachPID: UInt64?
 
-    init(bundleID: String, name: String, jitProtocol: JITProtocol, target: JITTarget,
-         attachPID: UInt64? = nil,
+    init(bundleID: String, guest: LiveContainerApp? = nil, name: String, jitProtocol: JITProtocol,
+         target: JITTarget, attachPID: UInt64? = nil,
          onEvent: @escaping @MainActor (Event) -> Void) {
         self.bundleID = bundleID
+        self.guest = guest
         self.name = name
         self.jitProtocol = jitProtocol
         self.target = target
@@ -533,6 +540,15 @@ final class JITSession: @unchecked Sendable {
         let connection = DeviceConnection()
         defer { connection.disconnect() }
         try target.connect(connection)
+        // LiveContainer reads this before anything else, and opens the app in
+        // it at once, as it does for its own JIT launch (LCBootstrap.m).
+        var arguments: [String] = []
+        if let guest {
+            guard let ready = try connection.readyLiveContainerApp(guest, in: bundleID) else {
+                throw Failure.guestGone
+            }
+            arguments = ["-selected", ready.folder]
+        }
         var debug: DebugServerSession
         do {
             debug = try connection.openDebugSession()
@@ -553,7 +569,7 @@ final class JITSession: @unchecked Sendable {
         } else {
             report(.phase(.launching))
             do {
-                pid = try debug.launchSuspended(bundleID: bundleID)
+                pid = try debug.launchSuspended(bundleID: bundleID, arguments: arguments)
             } catch {
                 throw Failure.launch(error)
             }
@@ -887,11 +903,20 @@ final class JITSession: @unchecked Sendable {
             log("JIT: \(name) sent the debugger a script to run (brk #0x68). iLoader X doesn't run scripts, so it's skipped.")
             return .resume
         case 0x69:
+            let address = try registers.value(0) ?? 0
+            let size = try registers.value(1) ?? 0
             try registers.set(GDBRemote.pc, pc &+ 4)
+            if address != 0, size != 0 {
+                // An app that makes the legacy call, such as one LiveContainer
+                // runs: it gets its region, and the debugger stays for the
+                // universal calls that may follow, LiveContainer's own say.
+                try prepareRegion(at: address, size: size, debug)
+                return .resume
+            }
             // What StikDebug's universal script answers the legacy call with,
             // so an app that makes both moves on to the calls above.
             try registers.set(0, 0xE000_0069)
-            log("JIT: \(name) made the legacy JIT call (brk #0x69), which Universal answers with an error. If it doesn't start, pick Legacy for it on the JIT page.")
+            log("JIT: \(name) made the legacy JIT call (brk #0x69) without naming a region, which Universal answers with an error. If it doesn't start, pick Legacy for it on the JIT page.")
             return .resume
         default:
             return pass(signal, registers.thread)
@@ -1026,6 +1051,8 @@ final class JITSession: @unchecked Sendable {
 
     /// Where a session failed, for what the page says.
     private enum Failure: Error {
+        /// LiveContainer doesn't have the app any more, or doesn't show it.
+        case guestGone
         /// The debugger or DVT didn't open: no disk image, or Developer Mode off.
         case debugger(Error)
         case launch(Error)
@@ -1040,6 +1067,8 @@ final class JITSession: @unchecked Sendable {
     private func describe(_ error: Error) -> String {
         guard let failure = error as? Failure else { return Self.text(error) }
         switch failure {
+        case .guestGone:
+            return L("LiveContainer doesn't have %@ any more, or hides or locks it. Load the apps again.", name)
         case .debugger(let cause):
             return L("Couldn't reach the debugger on this iPhone: %@", Self.text(cause))
         case .launch(let cause):
@@ -1057,6 +1086,7 @@ final class JITSession: @unchecked Sendable {
     static func text(_ error: Error) -> String {
         if let failure = error as? Failure {
             switch failure {
+            case .guestGone: return "LiveContainer doesn't list the app"
             case .debugger(let cause), .launch(let cause), .lost(let cause): return text(cause)
             case .attach(let answer), .unexpected(let answer): return "debugserver answered “\(answer.prefix(40))”"
             }
@@ -1149,7 +1179,8 @@ final class JITMultitaskWatcher: @unchecked Sendable {
         let debug: DebugServerSession
         do {
             try target.connect(connection)
-            debug = try connection.openDebugSession()
+            // It only lists processes.
+            debug = try connection.openDebugSession(withDebugger: false)
         } catch {
             Engine.shared.log("JIT: couldn't watch LiveContainer's multitask windows (\(error)).")
             return
@@ -1199,18 +1230,36 @@ final class JITMultitaskWatcher: @unchecked Sendable {
 /// An installed app a debugger can attach to, so one that can have JIT: one
 /// signed for development, with `get-task-allow`, as SideStore and
 /// iLoader X sign apps.
+///
+/// Or an app inside LiveContainer (`guest`), which runs in LiveContainer's own
+/// process: then what's opened under the debugger is LiveContainer.
 struct JITApp: Identifiable, Equatable {
+    /// The app a debugger attaches to: LiveContainer's, for an app inside it.
     let bundleID: String
     let name: String
     let version: String?
+    /// The team that signed it, and which build it is, to find the IPA it came
+    /// from.
+    let teamID: String?
+    let facts: BuildFacts
+    /// Set for an app inside LiveContainer.
+    let guest: LiveContainerApp?
 
-    var id: String { bundleID }
+    /// What its JIT mode is kept under, and a shortcut knows it by.
+    var id: String { guest.map { Self.guestPrefix + $0.bundleID } ?? bundleID }
+    static let guestPrefix = "lc:"
+
+    /// What the log calls it.
+    var logName: String { "\(name) (\(shownBundleID)\(guest == nil ? "" : " in LiveContainer"))" }
+
+    /// The bundle ID the page shows.
+    var shownBundleID: String { guest?.bundleID ?? bundleID }
 
     /// True when `query` is in the app's name or bundle ID, or is blank.
     func matches(_ query: String) -> Bool {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty || name.localizedStandardContains(text)
-            || bundleID.localizedStandardContains(text)
+            || shownBundleID.localizedStandardContains(text)
     }
 
     /// Nil unless the app's signature lets a debugger attach.
@@ -1220,13 +1269,29 @@ struct JITApp: Identifiable, Equatable {
               entitlements["get-task-allow"] as? Bool == true else { return nil }
         self.init(bundleID: bundleID,
                   name: Self.name(of: plist) ?? bundleID,
-                  version: plist["CFBundleShortVersionString"] as? String)
+                  version: plist["CFBundleShortVersionString"] as? String,
+                  teamID: entitlements["com.apple.developer.team-identifier"] as? String,
+                  facts: BuildFacts(plist: plist))
     }
 
-    init(bundleID: String, name: String, version: String?) {
+    init(bundleID: String, name: String, version: String?, teamID: String? = nil,
+         facts: BuildFacts = BuildFacts()) {
         self.bundleID = bundleID
         self.name = name
         self.version = version
+        self.teamID = teamID
+        self.facts = facts
+        guest = nil
+    }
+
+    /// An app inside the LiveContainer whose bundle ID on the device is `host`.
+    init(guest: LiveContainerApp, host: String) {
+        bundleID = host
+        name = guest.name
+        version = guest.version
+        teamID = nil
+        facts = BuildFacts()
+        self.guest = guest
     }
 
     private static func name(of plist: [String: Any]) -> String? {
@@ -1261,19 +1326,28 @@ final class JITManager: ObservableObject {
     }
 
     @Published private(set) var apps: [JITApp] = []
+    /// The apps inside LiveContainer. Nil when LiveContainer isn't among
+    /// `apps`, so there's none to open them with.
+    @Published private(set) var guests: [JITApp]?
+    /// Why LiveContainer's apps couldn't be read.
+    @Published private(set) var guestsError: String?
     @Published private(set) var hasLoaded = false
     @Published private(set) var isLoading = false
     /// True while the missing pairing file is generated, before the apps load
     /// or a session starts.
     @Published private(set) var isPairing = false
-    /// The app being got ready for (disk image, device link) before its
-    /// session starts.
-    @Published private(set) var startingBundleID: String?
+    /// The `id` of the app being got ready for (disk image, device link)
+    /// before its session starts.
+    @Published private(set) var startingID: String?
+    /// How far the developer disk image's download has got, while one runs:
+    /// once, before the first session below iOS 26.4.
+    @Published private(set) var downloadProgress: Double?
+    private var downloadTask: Task<Void, Error>?
     /// The running session. Nil once it ends; its outcome is a popup.
     @Published private(set) var status: Status?
     @Published var lastError: String?
     @Published var lastSuccess: String?
-    /// What was picked for each app, by bundle ID (`JITMode`'s raw values).
+    /// What was picked for each app, by its `id` (`JITMode`'s raw values).
     @Published private var modes: [String: String] =
         UserDefaults.standard.dictionary(forKey: JITManager.modesKey) as? [String: String] ?? [:]
 
@@ -1289,6 +1363,11 @@ final class JITManager: ObservableObject {
     private var sessionTarget: JITTarget?
     /// Waiting for the session's tunnel (`waitUntilConnected`).
     private var connectWaiters: [CheckedContinuation<Void, Never>] = []
+    /// How the apps' own code asks for JIT, by `id`: what Auto goes by for an
+    /// app no list names.
+    private var requests: [String: Set<JITRequest>] = [:]
+    /// The same by IPA (`IPALibrary.contentID`), so each is read once.
+    private var readIPAs: [String: Set<JITRequest>] = [:]
     /// Silent audio, so iLoader X isn't suspended while the app it opened
     /// is in front: a debugger that stops answering leaves the app frozen at
     /// its next request.
@@ -1299,7 +1378,7 @@ final class JITManager: ObservableObject {
     private var engine: Engine { Engine.shared }
 
     /// True while a session is getting ready or running: one at a time.
-    var isBusy: Bool { startingBundleID != nil || status != nil }
+    var isBusy: Bool { startingID != nil || status != nil }
 
     // MARK: Popups
 
@@ -1339,6 +1418,9 @@ final class JITManager: ObservableObject {
     func followTarget() {
         guard let listedFor, listedFor != currentTarget, !isBusy, !isLoading else { return }
         apps = []
+        guests = nil
+        guestsError = nil
+        requests = [:]
         hasLoaded = false
         didAutoLoad = false
         self.listedFor = nil
@@ -1373,40 +1455,106 @@ final class JITManager: ObservableObject {
         }
     }
 
-    /// Reads the device's apps. The caller holds `isLoading`.
+    /// Reads the device's apps, those inside LiveContainer, and what Auto needs
+    /// to know about them. The caller holds `isLoading`.
     private func performLoad(quiet: Bool) async throws {
         let target = currentTarget
-        let read = { () async throws -> [[String: Any]] in
+        let read = { () async throws -> (apps: [JITApp], guests: [JITApp]?, guestsError: String?) in
             if !quiet { try await self.ensurePairingFile() }
-            return try await self.engine.installedAppPlists()
+            let apps = Self.list(try await self.engine.installedAppPlists(), onThisDevice: target.isEmpty)
+            guard let host = LiveContainerFiles.host(among: apps.map(\.bundleID)) else { return (apps, nil, nil) }
+            do {
+                let guests = try await self.engine.liveContainerApps(in: host)
+                return (apps, guests.map { JITApp(guest: $0, host: host) }, nil)
+            } catch {
+                self.engine.log("JIT: LiveContainer's apps weren't read (\(error)).")
+                return (apps, [], Self.text(error))
+            }
         }
         // Only what the user asked for offers Mobile Data Mode.
-        let plists = quiet ? try await read() : try await MobileDataMode.shared.run(.jit, read)
-        let own = Bundle.main.bundleIdentifier
-        apps = plists
-            .compactMap(JITApp.init(plist:))
-            // Debugging iLoader X would stop iLoader X; another
-            // iPhone's copy is another app.
-            .filter { !target.isEmpty || $0.bundleID != own }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let found = quiet ? try await read() : try await MobileDataMode.shared.run(.jit, read)
+        requests = await codeRequests(of: found.apps)
+        apps = found.apps
+        guests = found.guests
+        guestsError = found.guestsError
         hasLoaded = true
         listedFor = target
-        engine.log("JIT: \(apps.count) app(s) a debugger can attach to.")
+        engine.log("JIT: \(apps.count) app(s) a debugger can attach to\(guests.map { ", \($0.count) in LiveContainer" } ?? "").")
+    }
+
+    /// The apps among `plists` a debugger can attach to, by name. iLoader X is
+    /// left out, and so is the LiveContainer it runs in: debugging either would
+    /// stop iLoader X. Another iPhone's copies are other apps.
+    private static func list(_ plists: [[String: Any]], onThisDevice: Bool) -> [JITApp] {
+        let own = onThisDevice ? [Bundle.main.bundleIdentifier, Engine.liveContainerBundleID].compactMap { $0 } : []
+        return plists
+            .compactMap(JITApp.init(plist:))
+            .filter { !own.contains($0.bundleID) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// The IPA of `library` each of `apps` came from, by the app's `id`, for
+    /// those that have one known to be theirs: a fork's code can ask for JIT in
+    /// another way than the original's, whose bundle ID it has. `builds` is
+    /// what iLoader X noted installing.
+    nonisolated static func ownIPAs(
+        of apps: [JITApp], in library: [(entry: IPALibrary.Entry, info: IPALibrary.AppInfo)],
+        builds: [String: InstalledBuild]
+    ) -> [String: OwnIPA.Candidate] {
+        var own: [String: OwnIPA.Candidate] = [:]
+        for app in apps {
+            own[app.id] = OwnIPA.pick(for: app.facts, installedAs: builds[app.bundleID],
+                                      from: OwnIPA.candidates(for: app.bundleID, teamID: app.teamID, in: library))
+        }
+        return own
+    }
+
+    /// How the apps no list names ask for JIT, from the code in the IPAs
+    /// iLoader X has of them. Only where Auto depends on it.
+    private func codeRequests(of apps: [JITApp]) async -> [String: Set<JITRequest>] {
+        let unknown = apps.filter {
+            JITApps.knownProtocol(forName: $0.name) == nil && JITApps.knownProtocol(forBundleID: $0.bundleID) == nil
+        }
+        guard JITDevice.selectedPreparesRegions, !unknown.isEmpty else { return [:] }
+        let read = readIPAs, builds = InstalledBuildLedger.all()
+        let (found, all) = await Task.detached(priority: .userInitiated) {
+            var found: [String: Set<JITRequest>] = [:]
+            var all = read
+            for (id, ipa) in Self.ownIPAs(of: unknown, in: IPALibrary.installable(),
+                                          builds: builds) {
+                guard let content = ipa.content,
+                      let requests = all[content] ?? IPALibrary.jitRequests(inIPA: ipa.url) else { continue }
+                all[content] = requests
+                found[id] = requests
+            }
+            return (found, all)
+        }.value
+        readIPAs = all
+        for app in unknown {
+            guard let requests = found[app.id] else { continue }
+            let ways = requests.map { $0 == .universal ? "universal" : "legacy" }.sorted()
+            engine.log("JIT: \(app.name)'s code has \(ways.isEmpty ? "no JIT request iLoader X knows" : ways.joined(separator: " and ") + " JIT requests").")
+        }
+        return found
     }
 
     func mode(for app: JITApp) -> JITMode {
-        modes[app.bundleID].flatMap(JITMode.init(rawValue:)) ?? .automatic
+        modes[app.id].flatMap(JITMode.init(rawValue:)) ?? .automatic
     }
 
     func setMode(_ mode: JITMode, for app: JITApp) {
-        modes[app.bundleID] = mode == .automatic ? nil : mode.rawValue
+        modes[app.id] = mode == .automatic ? nil : mode.rawValue
         UserDefaults.standard.set(modes, forKey: Self.modesKey)
     }
 
     /// How JIT stays on for `app` here, with the mode picked for it.
     func jitProtocol(for app: JITApp) -> JITProtocol {
-        JITApps.resolve(mode(for: app), appName: app.name, bundleID: app.bundleID,
-                        preparesRegions: JITDevice.selectedPreparesRegions)
+        jitProtocol(for: app, mode: mode(for: app))
+    }
+
+    private func jitProtocol(for app: JITApp, mode: JITMode) -> JITProtocol {
+        JITApps.resolve(mode, appName: app.name, bundleID: app.bundleID,
+                        preparesRegions: JITDevice.selectedPreparesRegions, requests: requests[app.id] ?? [])
     }
 
     // MARK: Sessions
@@ -1426,8 +1574,8 @@ final class JITManager: ObservableObject {
         }
         lastError = nil
         lastSuccess = nil
-        startingBundleID = app.bundleID
-        engine.log("=== JIT: \(app.name) (\(app.bundleID)) ===")
+        startingID = app.id
+        engine.log("=== JIT: \(app.logName) ===")
         Task {
             await MobileDataMode.shared.run(.jit) {
                 do {
@@ -1439,14 +1587,15 @@ final class JITManager: ObservableObject {
                     lastError = message
                     engine.log("⛔️ JIT: \(message)")
                 }
-                startingBundleID = nil
+                startingID = nil
             }
         }
     }
 
     /// Gets the device ready and starts `app`'s session, returning once it
-    /// has its tunnel or has ended. The caller holds `startingBundleID`.
-    private func openSession(for app: JITApp) async throws {
+    /// has its tunnel or has ended. The caller holds `startingID`. `mode` is a
+    /// shortcut's, in place of the one picked on the page.
+    private func openSession(for app: JITApp, mode: JITMode? = nil) async throws {
         try await getReady()
         // The session opens a tunnel of its own, which on mobile
         // data alone needs Airplane Mode. Another iPhone is
@@ -1456,10 +1605,10 @@ final class JITManager: ObservableObject {
         }
         // Judged once connected: another iPhone's model and iOS
         // are what its connection has just told.
-        let jitProtocol = jitProtocol(for: app)
+        let jitProtocol = jitProtocol(for: app, mode: mode ?? self.mode(for: app))
         logDevice(jitProtocol)
         start(app, jitProtocol, target: engine.jitTarget)
-        startingBundleID = nil
+        startingID = nil
         // Airplane Mode stays on until the session's tunnel is up.
         await waitUntilConnected()
     }
@@ -1482,24 +1631,28 @@ final class JITManager: ObservableObject {
         try await performLoad(quiet: false)
     }
 
-    /// Brings the app with `bundleID` to the front and returns its name, when
-    /// iLoader X is keeping JIT on for it; nil otherwise.
-    func reopenForShortcut(_ bundleID: String) async -> String? {
-        guard let status, status.phase == .attached, status.app.bundleID == bundleID, let session,
+    /// Brings the app with this `id` to the front and returns its name, when
+    /// iLoader X is keeping JIT on for it; nil otherwise. For an app inside
+    /// LiveContainer that's LiveContainer, which has it open.
+    func reopenForShortcut(_ id: String) async -> String? {
+        guard let status, status.phase == .attached, status.app.id == id, let session,
               listedFor == nil || listedFor == currentTarget else { return nil }
         engine.log("JIT: already on for \(status.app.name); opening it.")
         await session.bringToFront()
         return status.app.name
     }
 
-    /// Opens the app with `bundleID` with JIT on, as the page does, and
-    /// returns its name once JIT is on.
-    func enableForShortcut(_ bundleID: String) async throws -> String {
+    /// Opens the app with this `id` with JIT on, as the page does, and returns
+    /// its name once JIT is on. `mode` goes over the one picked on the page.
+    func enableForShortcut(_ id: String, mode: JITMode?) async throws -> String {
         try requireNotBusy()
         followTarget()
-        if !apps.contains(where: { $0.bundleID == bundleID }) { try await loadForShortcut() }
-        guard let app = apps.first(where: { $0.bundleID == bundleID }) else {
-            throw ShortcutError(L("%@ can't have JIT: it isn't on this iPhone, or it wasn't signed for development.", bundleID))
+        if app(withID: id) == nil { try await loadForShortcut() }
+        guard let app = app(withID: id) else {
+            throw ShortcutError(id.hasPrefix(JITApp.guestPrefix)
+                ? L("LiveContainer doesn't have %@ any more, or hides or locks it. Load the apps again.",
+                    String(id.dropFirst(JITApp.guestPrefix.count)))
+                : L("%@ can't have JIT: it isn't on this iPhone, or it wasn't signed for development.", id))
         }
         // The page may have started one while the apps were read.
         try requireNotBusy()
@@ -1507,18 +1660,18 @@ final class JITManager: ObservableObject {
         lastSuccess = nil
         settled = nil
         startedByShortcut = true
-        startingBundleID = app.bundleID
+        startingID = app.id
         // Mounting the disk image can outlast the time iOS gives an action in
         // the background; the session has a keep-alive of its own.
         let gettingReady = KeepAlive()
         gettingReady.startAudio()
         defer {
             gettingReady.stopAudio()
-            startingBundleID = nil
+            startingID = nil
             startedByShortcut = false
         }
-        engine.log("=== JIT: \(app.name) (\(app.bundleID)), from Shortcuts ===")
-        try await MobileDataMode.shared.run(.jit) { try await openSession(for: app) }
+        engine.log("=== JIT: \(app.logName), from Shortcuts ===")
+        try await MobileDataMode.shared.run(.jit) { try await openSession(for: app, mode: mode) }
         if let settled {
             try settled.get()
         } else {
@@ -1533,8 +1686,12 @@ final class JITManager: ObservableObject {
     private func requireNotBusy() throws {
         try Shortcuts.requireNoInstall()
         guard isBusy else { return }
-        let name = status?.app.name ?? apps.first { $0.bundleID == startingBundleID }?.name ?? startingBundleID ?? ""
+        let name = status?.app.name ?? startingID.map { app(withID: $0)?.name ?? $0 } ?? ""
         throw ShortcutError(L("iLoader X is keeping JIT on for %@. Quit it first, then try again.", name))
+    }
+
+    private func app(withID id: String) -> JITApp? {
+        (apps + (guests ?? [])).first { $0.id == id }
     }
 
     /// Tells the action that started the session how it went.
@@ -1576,7 +1733,7 @@ final class JITManager: ObservableObject {
         try await ensurePairingFile()
         if !DeveloperDiskImage.isDownloaded {
             try await MobileDataMode.shared.requireInternet(.diskImageDownload)
-            try await DeveloperDiskImage.downloadMissing { _ in }
+            try await downloadDiskImage()
         }
         // Mount progress goes to the activity log only.
         var lastLogged = -1
@@ -1586,6 +1743,25 @@ final class JITManager: ObservableObject {
             lastLogged = step
             Engine.shared.log("DDI mount: \(step)%")
         }
+    }
+
+    private func downloadDiskImage() async throws {
+        let download = DeveloperDiskImage.download { self.downloadProgress = $0 }
+        downloadTask = download
+        defer {
+            downloadTask = nil
+            downloadProgress = nil
+        }
+        try await withTaskCancellationHandler {
+            try await download.value
+        } onCancel: {
+            download.cancel()
+        }
+    }
+
+    /// Stops the disk image's download, and with it the app being opened.
+    func cancelDownload() {
+        downloadTask?.cancel()
     }
 
     private func requireDeveloperMode() throws {
@@ -1624,7 +1800,7 @@ final class JITManager: ObservableObject {
         // holds a debug session with (its DebugKeepAliveLease).
         keepAlive.startDebugSession()
         let id = UUID()
-        let session = JITSession(bundleID: app.bundleID, name: app.name, jitProtocol: jitProtocol,
+        let session = JITSession(bundleID: app.bundleID, guest: app.guest, name: app.name, jitProtocol: jitProtocol,
                                  target: target) { [weak self] event in
             guard let self, self.sessionID == id else { return }
             self.handle(event)

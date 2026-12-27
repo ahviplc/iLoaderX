@@ -6,12 +6,31 @@ import SwiftUI
 /// overview.
 struct PortalOverview: Decodable, Equatable {
     struct Device: Decodable, Equatable, Identifiable {
+        /// Apple's id for it, "" when it gives none.
+        let device_id: String
         let name, udid, status: String
         var id: String { udid }
+
+        enum CodingKeys: String, CodingKey {
+            case device_id = "id", name, udid, status
+        }
+
+        /// Off the team, though Apple still lists it.
+        var isDisabled: Bool { status == "r" || status == "d" }
     }
 
     struct Group: Decodable, Equatable, Identifiable {
         let id, identifier, name: String
+    }
+
+    struct Profile: Decodable, Equatable, Identifiable {
+        let id, name, identifier: String
+        /// Made and renewed by Apple for Xcode, rather than by hand.
+        let managed: Bool
+        /// Unix seconds, 0 when Apple gives no date.
+        let expires: Int64
+
+        var expiry: Date? { expires > 0 ? Date(timeIntervalSince1970: TimeInterval(expires)) : nil }
     }
 
     let team_id: String
@@ -25,6 +44,9 @@ struct PortalOverview: Decodable, Equatable {
     let app_ids_max: Int?
     /// Why the groups couldn't be listed, which leaves the rest usable.
     let groups_error: String?
+    let profiles: [Profile]
+    /// Why the profiles couldn't be listed.
+    let profiles_error: String?
 }
 
 /// A profile downloaded from the portal, decoded from `si_portal`.
@@ -69,8 +91,8 @@ enum PortalInput {
 // MARK: - Manager
 
 /// Drives Tools › Developer portal: the devices, App IDs and app groups
-/// registered for the team that signs, what can be added and deleted there,
-/// and the App IDs' provisioning profiles. Signs in with Tools ›
+/// registered for the team that signs and its provisioning profiles, what can
+/// be added, renamed and deleted there, and the app groups an App ID may use. Signs in with Tools ›
 /// Entitlements' manager, so both use one sign-in.
 @MainActor
 final class PortalManager: ObservableObject {
@@ -101,6 +123,7 @@ final class PortalManager: ObservableObject {
     /// The Apple ID changed: what was read is another account's.
     func signOut() {
         overview = nil
+        assigned = [:]
         didAutoLoad = false
     }
 
@@ -158,11 +181,82 @@ final class PortalManager: ObservableObject {
         }
     }
 
+    func delete(_ device: PortalOverview.Device, _ account: EntitlementsManager) {
+        run(L("Deleting"), account, log: "taking a device off the team") {
+            _ = try await account.portal(["do": "delete_device", "udid": device.udid, "id": device.device_id])
+        }
+    }
+
+    /// Deletes `profiles`. What Apple said of the first it kept is told, with
+    /// the rest gone.
+    func delete(_ profiles: [PortalOverview.Profile], _ account: EntitlementsManager) {
+        let ids = profiles.map(\.id).filter { !$0.isEmpty }
+        guard !ids.isEmpty else { return }
+        run(L("Deleting"), account, log: "deleting \(ids.count) profile(s)") { [self] in
+            struct Kept: Decodable { let count: Int; let why: String }
+            let kept = try JSONDecoder().decode(Kept.self, from: await account.portal(["do": "delete_profiles", "ids": ids]))
+            if kept.count > 0 { lastError = L("Apple kept %d of %d: %@", kept.count, ids.count, kept.why) }
+        }
+    }
+
+    func rename(_ group: PortalOverview.Group, to name: String, _ account: EntitlementsManager) {
+        let name = named(name, or: group.name)
+        run(L("Asking Apple"), account, log: "renaming \(group.identifier)") {
+            _ = try await account.portal(["do": "rename_group", "id": group.id, "identifier": group.identifier, "name": name])
+        }
+    }
+
+    func rename(_ device: PortalOverview.Device, to name: String, _ account: EntitlementsManager) {
+        let name = named(name, or: device.name)
+        run(L("Asking Apple"), account, log: "renaming a device") {
+            _ = try await account.portal(["do": "rename_device", "udid": device.udid, "id": device.device_id,
+                                          "name": name, "status": device.status])
+        }
+    }
+
+    /// The groups each App ID has, by Apple's id for it, once read or set: only
+    /// its profile says.
+    @Published private(set) var assigned: [String: [String]] = [:]
+
+    /// The groups `appID` has now: none with the capability off, nil until read
+    /// with it on.
+    func groups(of appID: AppIdentifier) -> [String]? {
+        assigned[appID.appIdId] ?? (appID.grouped ? nil : [])
+    }
+
+    /// Reads which app groups `appID` has now, before others are put in their
+    /// place.
+    func readGroups(of appID: AppIdentifier, _ account: EntitlementsManager) {
+        run(L("Asking Apple"), account, log: "reading \(appID.identifier)'s app groups", reloads: false) { [self] in
+            let answer = try await account.portal(["do": "groups_of", "id": appID.appIdId])
+            assigned[appID.appIdId] = try JSONDecoder().decode([String].self, from: answer)
+        }
+    }
+
+    /// Lets `appID` use these app groups and no others.
+    func setGroups(_ chosen: [PortalOverview.Group], of appID: AppIdentifier, _ account: EntitlementsManager) {
+        run(L("Asking Apple"), account, log: "giving \(appID.identifier) \(chosen.count) app group(s)") { [self] in
+            _ = try await account.portal(["do": "set_groups", "id": appID.appIdId, "groups": chosen.map(\.id),
+                                          "grouped": appID.grouped])
+            assigned[appID.appIdId] = chosen.map(\.identifier).sorted()
+            lastSuccess = L("Saved. %@ gets its app groups once it's signed and installed again.", appID.displayName)
+        }
+    }
+
     /// Downloads the App ID's profile and offers it to Files, AirDrop or
     /// another app.
     func shareProfile(of appID: AppIdentifier, _ account: EntitlementsManager) {
-        run(L("Downloading the profile"), account, log: "downloading \(appID.identifier)'s profile", reloads: false) {
-            let answer = try await account.portal(["do": "profile", "id": appID.appIdId])
+        share(["do": "profile", "id": appID.appIdId], as: appID.identifier, account)
+    }
+
+    /// The same for one of the listed profiles.
+    func share(_ profile: PortalOverview.Profile, _ account: EntitlementsManager) {
+        share(["do": "listed_profile", "id": profile.id], as: profile.name.isEmpty ? profile.id : profile.name, account)
+    }
+
+    private func share(_ request: [String: Any], as name: String, _ account: EntitlementsManager) {
+        run(L("Downloading the profile"), account, log: "downloading \(name)'s profile", reloads: false) {
+            let answer = try await account.portal(request)
             let profile = try JSONDecoder().decode(PortalProfile.self, from: answer)
             guard let data = Data(base64Encoded: profile.data), !data.isEmpty else {
                 throw EngineError.message(L("Apple's answer has no profile in it."))
@@ -170,10 +264,8 @@ final class PortalManager: ObservableObject {
             let folder = FileManager.default.temporaryDirectory
                 .appendingPathComponent("profile-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            // The identifier is Apple's, letters, digits, dots, dashes and
-            // a wildcard's star.
             let file = folder.appendingPathComponent(
-                appID.identifier.replacingOccurrences(of: "/", with: "-") + ".mobileprovision")
+                String(name.map { "/:\n".contains($0) ? "-" : $0 }.prefix(100)) + ".mobileprovision")
             try data.write(to: file, options: .atomic)
             ShareOnce.present(file)
         }
@@ -237,6 +329,9 @@ struct PortalView: View {
     @State private var name = ""
     @State private var value = ""
     @State private var deletion: Deletion?
+    @State private var renaming: Renaming?
+    /// The App ID whose app groups are being picked.
+    @State private var grouping: AppIdentifier?
 
     /// What's being added.
     private enum Form: Identifiable {
@@ -270,12 +365,24 @@ struct PortalView: View {
     }
 
     private enum Deletion {
-        case appID(AppIdentifier), group(PortalOverview.Group)
+        case appID(AppIdentifier), group(PortalOverview.Group), device(PortalOverview.Device)
+        case profile(PortalOverview.Profile), allProfiles([PortalOverview.Profile])
 
-        var identifier: String {
+        var title: String {
             switch self {
-            case .appID(let appID): appID.identifier
-            case .group(let group): group.identifier
+            case .appID(let appID):     L("Delete %@?", appID.identifier)
+            case .group(let group):     L("Delete %@?", group.identifier)
+            case .device:               L("Remove this device?")
+            case .profile:              L("Delete this profile?")
+            case .allProfiles(let all): L("Delete all %d profiles?", all.count)
+            }
+        }
+
+        var confirm: String {
+            switch self {
+            case .device:      L("Remove")
+            case .allProfiles: L("Delete all")
+            default:           L("Delete")
             }
         }
 
@@ -283,8 +390,18 @@ struct PortalView: View {
             switch self {
             case .appID: L("The app that uses it opens until its profile runs out, but can't be refreshed: it needs a new App ID.")
             case .group: L("Apps that share files through it can't be refreshed until it's made again.")
+            case .device(let device):
+                L("Profiles made for “%@” stop counting for it. Apple may keep it in the list as disabled, and on a paid team it still takes its place this membership year.", device.name)
+            case .profile(let profile):
+                L("“%@” goes from Apple's portal. Installed apps keep opening until they expire.", profile.name)
+            case .allProfiles:
+                L("Those made by hand too. Installed apps keep opening until they expire, and Apple makes a new profile at the next install or refresh.")
             }
         }
+    }
+
+    private enum Renaming {
+        case group(PortalOverview.Group), device(PortalOverview.Device)
     }
 
     var body: some View {
@@ -296,8 +413,9 @@ struct PortalView: View {
                     devicesCard(overview).cascadeItem(2)
                     appIDsCard(overview).cascadeItem(3)
                     groupsCard(overview).cascadeItem(4)
+                    profilesCard(overview).cascadeItem(5)
                 }
-                anisetteCard.cascadeItem(5)
+                anisetteCard.cascadeItem(6)
             }
             .padding(20)
             .pageColumn()
@@ -319,11 +437,28 @@ struct PortalView: View {
         } message: { form in
             Text(form.message)
         }
-        .alert(L("Delete %@?", deletion?.identifier ?? ""),
+        .alert(L("Rename"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+               presenting: renaming) { item in
+            TextField(L("Name"), text: $name)
+            Button(L("Save")) {
+                switch item {
+                case .group(let group):   manager.rename(group, to: name, account)
+                case .device(let device): manager.rename(device, to: name, account)
+                }
+            }
+            Button(L("Cancel"), role: .cancel) { }
+        }
+        .sheet(item: $grouping) { appID in
+            PortalGroupsSheet(appIdId: appID.appIdId, manager: manager, account: account)
+        }
+        .alert(deletion?.title ?? "",
                isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
                presenting: deletion) { deletion in
-            Button(L("Delete"), role: .destructive) {
+            Button(deletion.confirm, role: .destructive) {
                 switch deletion {
+                case .device(let device): manager.delete(device, account)
+                case .profile(let profile): manager.delete([profile], account)
+                case .allProfiles(let all): manager.delete(all, account)
                 case .appID(let appID): manager.delete(appID, account)
                 case .group(let group): manager.delete(group, account)
                 }
@@ -426,9 +561,16 @@ struct PortalView: View {
         }) {
             rows(overview.devices, empty: L("No devices registered yet.")) { device in
                 row(device.name, device.udid,
-                    note: mine?.caseInsensitiveCompare(device.udid) == .orderedSame ? L("This iPhone") : nil) {
+                    note: device.isDisabled ? L("Disabled")
+                        : mine?.caseInsensitiveCompare(device.udid) == .orderedSame ? L("This iPhone") : nil) {
                     Button { UIPasteboard.general.string = device.udid } label: {
                         Label(L("Copy"), systemImage: "doc.on.doc")
+                    }
+                    renameButton(.device(device), name: device.name)
+                    if !device.isDisabled {
+                        Button(role: .destructive) { deletion = .device(device) } label: {
+                            Label(L("Remove"), systemImage: "trash")
+                        }
                     }
                 }
             }
@@ -444,10 +586,13 @@ struct PortalView: View {
         return card(L("App IDs"), "checkmark.seal", count: count, add: { open(.appID) }) {
             rows(overview.app_ids, empty: L("No App IDs yet.")) { appID in
                 row(appID.displayName, appID.identifier,
-                    note: appID.expires.map { L("until %@", $0.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted)
-                        .locale(Localizer.locale))) }) {
+                    note: ([appID.expires.map { L("until %@", Self.day($0)) }].compactMap { $0 } + appID.capabilities)
+                        .joined(separator: " · ")) {
                     Button { manager.shareProfile(of: appID, account) } label: {
                         Label(L("Download profile"), systemImage: "square.and.arrow.down")
+                    }
+                    Button { grouping = appID } label: {
+                        Label(L("App groups"), systemImage: "folder.badge.person.crop")
                     }
                     Button { UIPasteboard.general.string = appID.identifier } label: {
                         Label(L("Copy"), systemImage: "doc.on.doc")
@@ -455,6 +600,58 @@ struct PortalView: View {
                     Button(role: .destructive) { deletion = .appID(appID) } label: {
                         Label(L("Delete"), systemImage: "trash")
                     }
+                }
+            }
+            if !overview.app_ids.isEmpty {
+                NavigationLink {
+                    EntitlementsView(manager: account)
+                } label: {
+                    Text(L("Add capabilities")).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(SecondaryButtonStyle(), sound: .tick)
+                .controlSize(.regular)
+            }
+        }
+    }
+
+    private static func day(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(Localizer.locale))
+    }
+
+    private func renameButton(_ item: Renaming, name: String) -> some View {
+        Button {
+            self.name = name
+            renaming = item
+        } label: { Label(L("Rename"), systemImage: "pencil") }
+    }
+
+    private func profilesCard(_ overview: PortalOverview) -> some View {
+        card(L("Provisioning profiles"), "doc.badge.gearshape", count: "\(overview.profiles.count)", add: nil) {
+            if let error = overview.profiles_error, !error.isEmpty {
+                Text(error)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                rows(overview.profiles, empty: L("No provisioning profiles yet.")) { profile in
+                    row(profile.name, profile.identifier, note: profile.expiry.map {
+                        $0 < Date() ? L("Expired %@", Self.day($0)) : L("Expires %@", Self.day($0))
+                    }) {
+                        Button { manager.share(profile, account) } label: {
+                            Label(L("Download profile"), systemImage: "square.and.arrow.down")
+                        }
+                        Button(role: .destructive) { deletion = .profile(profile) } label: {
+                            Label(L("Delete"), systemImage: "trash")
+                        }
+                    }
+                }
+                if overview.profiles.count > 1 {
+                    Button(role: .destructive) { deletion = .allProfiles(overview.profiles) } label: {
+                        Label(L("Delete all"), systemImage: "trash").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(SecondaryButtonStyle(tint: Theme.negative), sound: .tap)
+                    .controlSize(.regular)
+                    .disabled(manager.isWorking)
                 }
             }
         }
@@ -473,6 +670,7 @@ struct PortalView: View {
                         Button { UIPasteboard.general.string = group.identifier } label: {
                             Label(L("Copy"), systemImage: "doc.on.doc")
                         }
+                        renameButton(.group(group), name: group.name)
                         Button(role: .destructive) { deletion = .group(group) } label: {
                             Label(L("Delete"), systemImage: "trash")
                         }
@@ -482,7 +680,7 @@ struct PortalView: View {
         }
     }
 
-    private func card(_ title: String, _ symbol: String, count: String, add: @escaping () -> Void,
+    private func card(_ title: String, _ symbol: String, count: String, add: (() -> Void)?,
                       @ViewBuilder content: @escaping () -> some View) -> some View {
         PanelCard {
             VStack(alignment: .leading, spacing: 16) {
@@ -497,12 +695,14 @@ struct PortalView: View {
                         .background(Capsule().fill(Theme.control))
                 }
                 content()
-                Button(action: add) {
-                    Label(L("Add"), systemImage: "plus").frame(maxWidth: .infinity)
+                if let add {
+                    Button(action: add) {
+                        Label(L("Add"), systemImage: "plus").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(SecondaryButtonStyle(), sound: .tap)
+                    .controlSize(.regular)
+                    .disabled(manager.isWorking)
                 }
-                .buttonStyle(SecondaryButtonStyle(), sound: .tap)
-                .controlSize(.regular)
-                .disabled(manager.isWorking)
             }
         }
         .transition(.cardAppear)
@@ -539,7 +739,7 @@ struct PortalView: View {
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                if let note {
+                if let note, !note.isEmpty {
                     Text(note)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -556,5 +756,109 @@ struct PortalView: View {
             .disabled(manager.isWorking)
         }
         .padding(.vertical, 6)
+    }
+}
+
+// MARK: - An App ID's app groups
+
+/// Which app groups an App ID may use. Those it has are only in its profile,
+/// so they're read there, on a tap, before others are put in their place.
+private struct PortalGroupsSheet: View {
+    let appIdId: String
+    @ObservedObject var manager: PortalManager
+    let account: EntitlementsManager
+
+    /// Observed so labels redraw when the language changes.
+    @EnvironmentObject private var loc: Localizer
+    @Environment(\.dismiss) private var dismiss
+    /// The groups ticked, once any was changed.
+    @State private var picked: Set<String>?
+
+    private var app: AppIdentifier? { manager.overview?.app_ids.first { $0.appIdId == appIdId } }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    if let app {
+                        PanelCard {
+                            VStack(alignment: .leading, spacing: 12) {
+                                SectionTitle(title: app.displayName, systemImage: "folder.badge.person.crop")
+                                content(app, manager.overview?.groups ?? [])
+                                if let status = manager.status {
+                                    HStack(spacing: 8) {
+                                        ProgressView().controlSize(.small)
+                                        Text(status).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+                .pageColumn()
+            }
+            .background(AppBackground())
+            .navigationTitle(L("App groups"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(L("Done")) { dismiss() }
+                }
+            }
+        }
+        // The popup with how it went is under this sheet. An App ID deleted
+        // or gone from the list has nothing to show here either.
+        .onChange(of: manager.lastError) { _, error in if error != nil { dismiss() } }
+        .onChange(of: manager.lastSuccess) { _, success in if success != nil { dismiss() } }
+        .onChange(of: app == nil) { _, isGone in if isGone { dismiss() } }
+    }
+
+    @ViewBuilder
+    private func content(_ app: AppIdentifier, _ groups: [PortalOverview.Group]) -> some View {
+        if groups.isEmpty {
+            note(L("Your team has no app groups yet. Add one under App groups."))
+        } else if let current = manager.groups(of: app) {
+            let ticked = picked ?? Set(current)
+            note(L("Saving puts these in place of the ones it has."))
+            ForEach(groups) { group in
+                Toggle(isOn: Binding(get: { ticked.contains(group.identifier) },
+                                     set: { isOn in
+                                         var next = ticked
+                                         if isOn { next.insert(group.identifier) } else { next.remove(group.identifier) }
+                                         picked = next
+                                     })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(group.name).font(.subheadline.weight(.medium))
+                        Text(group.identifier)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+            }
+            Button {
+                manager.setGroups(groups.filter { ticked.contains($0.identifier) }, of: app, account)
+            } label: {
+                Text(L("Save"))
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(manager.isWorking || ticked == Set(current))
+        } else {
+            note(L("It has app groups on. Apple tells which only in its profile."))
+            Button { manager.readGroups(of: app, account) } label: {
+                Text(L("Read its app groups")).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(SecondaryButtonStyle(), sound: .tap)
+            .disabled(manager.isWorking)
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

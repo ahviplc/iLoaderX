@@ -653,7 +653,21 @@ final class Engine {
     private(set) var isCancelling: Bool = false
 
     /// Set when the pipeline stops on an error; cleared on a new run.
-    var lastError: String?
+    var lastError: String? {
+        didSet { lastErrorWithoutFileName = nil }
+    }
+
+    /// `lastError` for a problem report, when it quotes the name of a pairing
+    /// file: people name these after themselves, and a report can be public.
+    /// Set after `lastError`, which clears it.
+    private(set) var lastErrorWithoutFileName: String?
+
+    /// Stands in for that name.
+    private static let fileNameMarker = "‹file name›"
+
+    private static func notAPairingFile(_ name: String) -> String {
+        L("%@ isn't a pairing file. Pick the file your computer made — a .mobiledevicepairing or .plist holding this iPhone's pair record.", name)
+    }
 
     /// Set once the whole pipeline has completed successfully.
     var finished: Bool = false
@@ -829,6 +843,9 @@ final class Engine {
     private(set) var importProgress: SideStoreDownloader.LinkProgress?
     /// The link import's download, for `cancelLinkImport`.
     @ObservationIgnored private var linkDownload: Task<URL, Error>?
+    /// The release last picked on the Sources page, and its IPA's address,
+    /// which tells its download from any other link's.
+    @ObservationIgnored var sourceDownload: (link: URL, release: SourceRelease)?
     /// The App ID cost a custom IPA's run is waiting on the go-ahead for.
     private(set) var appIDCost: AppIDCost?
     /// Resumed with the answer to `appIDCost`: true to sign and install.
@@ -843,9 +860,19 @@ final class Engine {
     /// When SideStore was last asked for its pairing file, so the file it sends
     /// back can be told from one some other link brought.
     @ObservationIgnored private var sideStorePairingRequestedAt: Date?
-    /// When SideStore was last asked for its certificate, and whether the
-    /// install that stopped on error 7460 runs again once it's in.
-    @ObservationIgnored private var sideStoreCertificateRequest: (at: Date, retryInstall: Bool)?
+    /// SideStore, asked for its certificate, which it sends back as a link.
+    private struct SideStoreCertificateRequest {
+        let at = Date()
+        /// Runs the install that stopped on error 7460 again once it's in.
+        let retryInstall: Bool
+        /// Says that nothing came back. Called once; a certificate that comes
+        /// after all is still taken.
+        var unanswered: (@MainActor () -> Void)?
+    }
+    @ObservationIgnored private var sideStoreCertificateRequest: SideStoreCertificateRequest?
+    /// True once SideStore had no certificate to send for the install that
+    /// stopped on error 7460, so its popup stops recommending that way on.
+    private(set) var sideStoreSentNoCertificate = false
     /// A certificate a link brought, for `RootView` to hand to the Certificates
     /// manager, which checks it against the Apple ID's own before using it.
     var certificateToImport: CertificateImport?
@@ -887,10 +914,12 @@ final class Engine {
         showCustomImport(IPALibrary.customImport()?.url)
         // A Madeira CI build from before Madeira had channels is its nightly.
         IPALibrary.moveMadeiraCIBuildsToNightly()
-        // What's installed may have changed while the app was away.
+        // What's installed may have changed while the app was away, and the user
+        // may be back from SideStore, asked for its certificate.
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             self?.foregroundVisits += 1
+            Task { @MainActor in await self?.noticeMissingSideStoreCertificate() }
         }
     }
 
@@ -940,6 +969,14 @@ final class Engine {
 
     private func setGuide(_ guide: Guide?) {
         setMain { self.guide = guide }
+    }
+
+    /// Puts up a guide a page offers, such as `Guides.refreshDaily`. Not over a
+    /// run, which puts up its own.
+    @MainActor
+    func showGuide(_ guide: Guide) {
+        guard !isRunning else { return }
+        self.guide = guide
     }
 
     private func resetRun() {
@@ -2797,6 +2834,10 @@ final class Engine {
                 log("SHA-256 matches the source's.")
             }
             let dest = try await Self.copyImport(from: downloaded)
+            if let picked = sourceDownload, picked.link.absoluteString == url.absoluteString {
+                SourceReleaseLedger.recordDownload(dest, of: picked.release)
+                sourceDownload = nil
+            }
             showCustomImport(dest)
             // Clear the cached path so the next run uses the new file.
             if downloadedSource == .custom { downloadedIPAPath = nil }
@@ -3062,6 +3103,7 @@ final class Engine {
             // already exists offers revoke-and-retry, never revoked automatically.
             if case EngineError.certExists = error {
                 setGuide(Guides.certExists(sideStoreCertificate: canUseSideStoreCertificate))
+                sideStoreSentNoCertificate = false
                 certConflict = true
             }
             if case let EngineError.deviceRegistration(udid, raw) = error {
@@ -3300,9 +3342,13 @@ final class Engine {
         let installed = signedAppBundleID()
         // Only on this iPhone: on another one (Tools › Devices) nothing here ends.
         let replacesItself = otherDevice == nil && installed != nil && installed == Bundle.main.bundleIdentifier
+        let ipa = downloadedIPAPath.map { URL(fileURLWithPath: $0) }
+        let build = await Self.installedBuild(signedAt: bundle, from: ipa)
         if replacesItself, let installed {
             InstalledAppsLedger.record(installed, flush: true)
             noteExpiry(of: installed, signedAt: bundle)
+            SourceReleaseLedger.recordInstall(installed, from: ipa, flush: true)
+            InstalledBuildLedger.record(installed, build, flush: true)
         }
         do {
             // iOS drops the idle tunnel during sign-in and signing, and
@@ -3327,6 +3373,8 @@ final class Engine {
         if !replacesItself, let installed {
             InstalledAppsLedger.record(installed)
             noteExpiry(of: installed, signedAt: bundle)
+            SourceReleaseLedger.recordInstall(installed, from: ipa)
+            InstalledBuildLedger.record(installed, build)
         }
         setStep(.install, .done)
     }
@@ -3353,6 +3401,16 @@ final class Engine {
         } installed: { id in
             try await onDeviceQueue { try self.connection.installedApp(bundleID: id) }
         }
+    }
+
+    /// Which build the signed app at `bundle` is, for `InstalledBuildLedger`.
+    /// `ipa` is what it was signed from. Read off the main thread.
+    private static func installedBuild(signedAt bundle: String, from ipa: URL?) async -> InstalledBuild {
+        await Task.detached(priority: .userInitiated) {
+            InstalledBuild(ipa: ipa.flatMap { IPALibrary.contentID(of: $0) },
+                           line: ipa.flatMap { IPALibrary.line(of: $0) },
+                           facts: BuildFacts(plist: bundlePlist(at: bundle) ?? [:]))
+        }.value
     }
 
     /// Starts copying the files signing won't change from the downloaded IPA
@@ -3830,7 +3888,7 @@ final class Engine {
     }
 
     private func sideStoreExecutable(inBundle bundlePath: String) -> String? {
-        guard let plist = bundlePlist(at: bundlePath),
+        guard let plist = Self.bundlePlist(at: bundlePath),
               let id = plist["CFBundleIdentifier"] as? String,
               id.hasPrefix("com.SideStore.SideStore"),
               let name = plist["CFBundleExecutable"] as? String
@@ -4548,12 +4606,12 @@ final class Engine {
 
     private func signedAppPlist() -> [String: Any]? {
         guard let app = signedAppPath else { return nil }
-        return bundlePlist(at: app)
+        return Self.bundlePlist(at: app)
     }
 
     /// Read the Info.plist of any bundle directory, not just the signed .app —
     /// LiveContainer carries SideStore as a nested framework with its own.
-    private func bundlePlist(at bundlePath: String) -> [String: Any]? {
+    private nonisolated static func bundlePlist(at bundlePath: String) -> [String: Any]? {
         let plistPath = (bundlePath as NSString).appendingPathComponent("Info.plist")
         guard let data = FileManager.default.contents(atPath: plistPath),
               let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any]
@@ -4582,8 +4640,8 @@ final class Engine {
             let data = try Self.readImport(from: url)
             let kind = PairingFileKind.of(data: data)
             guard kind.isUsable else {
-                lastError = ErrorHelp.explained(L("%@ isn't a pairing file. Pick the file your computer made — a .mobiledevicepairing or .plist holding this iPhone's pair record.",
-                                                  url.lastPathComponent))
+                lastError = ErrorHelp.explained(Self.notAPairingFile(url.lastPathComponent))
+                lastErrorWithoutFileName = Self.notAPairingFile(Self.fileNameMarker)
                 // The log leaves the file's name out, as a report does:
                 // people name these after themselves.
                 log("⛔️ Pairing import: the file picked isn't a pairing file.")
@@ -4599,6 +4657,7 @@ final class Engine {
             // Foundation's description quotes the file's name, so the log
             // carries the error's domain and code instead.
             let reason = error as NSError
+            lastErrorWithoutFileName = L("Couldn't import %@: %@", Self.fileNameMarker, "\(reason.domain) \(reason.code)")
             log("⛔️ Pairing import: couldn't read or keep the file (\(reason.domain) \(reason.code)).")
         }
     }
@@ -4613,8 +4672,7 @@ final class Engine {
         }
         let kind = PairingFileKind.of(data: data)
         guard data.count <= 1 << 20, kind.isUsable else {
-            throw EngineError.message(ErrorHelp.explained(L("%@ isn't a pairing file. Pick the file your computer made — a .mobiledevicepairing or .plist holding this iPhone's pair record.",
-                                                            name)))
+            throw ShortcutError(Self.notAPairingFile(name), logged: Self.notAPairingFile(Self.fileNameMarker))
         }
         log("Importing a pairing file from Shortcuts …")
         try adoptPairingFile(data, kind: kind, name: name)
@@ -4733,6 +4791,8 @@ final class Engine {
             // LocalDevVPN comes back with a bare `iloaderx://`.
             if let action { log("Ignored a iloaderx://\(action) link: this version has no such action.") }
         case .invalid(let message):
+            // SideStore answered, if with something that can't be read.
+            if url.host()?.lowercased() == "certificate" { sideStoreCertificateRequest = nil }
             log("⛔️ Link: \(message)")
             // A run's own popups come first; the log keeps the reason.
             if !isRunning { lastError = message }
@@ -4776,7 +4836,9 @@ final class Engine {
                 log("⛔️ Pairing import: \(message)")
             } catch {
                 lastError = L("Couldn't import %@: %@", file.displayName, error.localizedDescription)
-                log("⛔️ Pairing import: \(lastError ?? "")")
+                let reason = error as NSError
+                lastErrorWithoutFileName = L("Couldn't import %@: %@", Self.fileNameMarker, "\(reason.domain) \(reason.code)")
+                log("⛔️ Pairing import: couldn't keep the file (\(reason.domain) \(reason.code)).")
             }
         case .certificate(let cert):
             certificateToImport = CertificateImport(certificate: cert, retryInstall: false)
@@ -4874,6 +4936,12 @@ final class Engine {
             ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
     }
 
+    /// The bundle ID of the LiveContainer iLoader X runs in; nil outside
+    /// LiveContainer.
+    static var liveContainerBundleID: String? {
+        runsInLiveContainer ? liveContainerBundle()?.bundleIdentifier : nil
+    }
+
     /// LiveContainer's own bundle, from the `+[NSUserDefaults lcMainBundle]`
     /// it adds for the guest app.
     private static func liveContainerBundle() -> Bundle? {
@@ -4961,14 +5029,17 @@ final class Engine {
     /// Opens SideStore, which asks whether to export its certificate and sends
     /// it back as a `iloaderx://certificate` link. `retryInstall` runs the
     /// install again once the certificate is in. Calls `failed` when SideStore
-    /// can't be opened.
+    /// can't be opened, and `unanswered` when the user comes back from it
+    /// without a certificate.
     @MainActor
-    func requestSideStoreCertificate(retryInstall: Bool, failed: @escaping @MainActor () -> Void) {
+    func requestSideStoreCertificate(retryInstall: Bool, failed: @escaping @MainActor () -> Void,
+                                     unanswered: @escaping @MainActor () -> Void) {
         // SideStore takes the template percent-decoded, so all of it is encoded.
         let template = DeepLink.certificateCallbackTemplate
             .addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
         guard let url = URL(string: "sidestore://certificate?callback_template=\(template)") else { return }
-        sideStoreCertificateRequest = (Date(), retryInstall)
+        sideStoreCertificateRequest = SideStoreCertificateRequest(retryInstall: retryInstall,
+                                                                  unanswered: unanswered)
         log("Asking SideStore for its certificate …")
         UIApplication.shared.open(url) { opened in
             Task { @MainActor in
@@ -5009,6 +5080,26 @@ final class Engine {
         pairingStatus = L("not paired")
         clearImportedPairingMark()
         reloadDirectRecord()
+    }
+
+    /// Says so when the user is back from SideStore and it sent no certificate.
+    /// One nobody has signed in to has none: it tells the user on its own
+    /// screen and sends nothing, so coming back without a link is all there is
+    /// to go by here.
+    @MainActor
+    private func noticeMissingSideStoreCertificate() async {
+        guard let request = sideStoreCertificateRequest, let unanswered = request.unanswered,
+              Date().timeIntervalSince(request.at) < Self.sideStoreReplyWindow else { return }
+        // The link comes in as iLoader X gets to the front. It can also be
+        // in front for a moment on the way to SideStore, once iOS has asked
+        // whether to open it.
+        let visit = foregroundVisits
+        try? await Task.sleep(for: .seconds(1))
+        guard visit == foregroundVisits, UIApplication.shared.applicationState == .active,
+              sideStoreCertificateRequest?.at == request.at else { return }
+        sideStoreCertificateRequest?.unanswered = nil
+        if request.retryInstall { sideStoreSentNoCertificate = true }
+        unanswered()
     }
 
     /// Forget that the pairing file was imported, once a fresh one has been
@@ -5349,9 +5440,10 @@ final class Engine {
 
     // MARK: Refreshing what's already installed
     //
-    // Free provisioning profiles expire after seven days. A refresh re-signs the
-    // app and installs it over itself, reusing the pipeline's sign and install
-    // steps without touching the one-click checklist.
+    // Free provisioning profiles expire after seven days. A refresh installs a
+    // new one for the app or, where that can't do, re-signs the app and installs
+    // it over itself, reusing the pipeline's sign and install steps without
+    // touching the one-click checklist.
 
     /// Prepares for a refresh: checks iOS and credentials, opens the device link
     /// (which provides the UDID for signing), and signs in.
@@ -5414,6 +5506,13 @@ final class Engine {
         let installed = Self.bundleID(ofAppAt: signed)
         installProgress = 0
         let ip = deviceHost
+        let ipa = URL(fileURLWithPath: ipaPath)
+        let build = await Self.installedBuild(signedAt: signed, from: ipa)
+        // As in `install`: nothing after it runs once it replaces itself.
+        if otherDevice == nil, let installed, installed == Bundle.main.bundleIdentifier {
+            SourceReleaseLedger.recordInstall(installed, from: ipa, flush: true)
+            InstalledBuildLedger.record(installed, build, flush: true)
+        }
         // iOS may drop the tunnel during signing and `isConnected` doesn't
         // detect it, so reconnect first (same as install).
         try await openDeviceLink { try self.dial(ip: ip, path: path) }
@@ -5424,6 +5523,11 @@ final class Engine {
             }
         } catch let lost as DeviceConnection.InstallUnconfirmed {
             try await confirmInstall(lost, ip: ip, path: path)
+        }
+        // The IPA may be a newer download than the copy it replaced.
+        if let installed {
+            SourceReleaseLedger.recordInstall(installed, from: ipa)
+            InstalledBuildLedger.record(installed, build)
         }
         installProgress = 1
         if let identity {
@@ -5678,6 +5782,13 @@ final class Engine {
     func installedAppPlists() async throws -> [[String: Any]] {
         try await ensurePairingConnection()
         return try await onDeviceQueue { try self.connection.installedAppPlists() }
+    }
+
+    /// The apps inside LiveContainer, whose bundle ID on the device is `host`,
+    /// over the link `installedAppPlists` has just opened.
+    @MainActor
+    func liveContainerApps(in host: String) async throws -> [LiveContainerApp] {
+        try await onDeviceQueue { try self.connection.liveContainerApps(in: host) }
     }
 
     // MARK: - Crash logs (Report a problem)
@@ -6139,6 +6250,21 @@ final class Engine {
 
 /// Computed so text is localized when read and follows language changes.
 enum Guides {
+    /// From My apps: the shortcut that refreshes every app on a schedule, with
+    /// iLoader X's own action (`RefreshAllAppsIntent`). The loopback is a
+    /// step of it only where the pairing file needs one.
+    static func refreshDaily(needsLoopback: Bool) -> Guide {
+        Guide(
+            title: L("Refresh every day"),
+            systemImage: "clock.arrow.circlepath",
+            steps: [L("In the Shortcuts app, make a new shortcut.")]
+                + (needsLoopback ? [L("Add “Set VPN”, and have it connect to Loopback.")] : [])
+                + [L("Add iLoader X's “Refresh All Apps”, then “Show Notification” with its result."),
+                   L("Under Automation, add “Time of Day”: Daily and Run Immediately. Then pick the shortcut.")],
+            actionLabel: L("Open Shortcuts"),
+            actionURLString: "shortcuts://")
+    }
+
     /// Shown when no tunnel is up: Loopback in WireGuard
     /// (`LoopbackSetup`, drawn in place of the steps), though any VPN that
     /// loops Device IP back works. The steps are for where only text goes: a
@@ -6484,7 +6610,7 @@ enum Guides {
                 L("Apple returned error 7460: this Apple ID already has an iOS development certificate, or a request for one is still pending."),
                 L("iLoader X couldn't reuse it. That happens when the certificate was issued somewhere else — AltStore, SideStore, Sideloadly or Xcode on another device — so the private key it needs isn't on this iPhone."),
                 sideStoreCertificate
-                    ? L("If SideStore made it, tap “Use SideStore's certificate” above: iLoader X signs with that one too, and nothing is revoked.")
+                    ? L("If you're signed in to SideStore with this Apple ID, tap “Use SideStore's certificate” above: iLoader X signs with that one too, and nothing is revoked.")
                     : nil,
                 L("Use “Revoke and retry” above, or open Certificates in the Tools tab, tap “Load certificates”, and revoke it there."),
                 L("Revoking is permanent: every app already signed with that certificate stops launching, on every device."),

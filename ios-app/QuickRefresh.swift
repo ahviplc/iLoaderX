@@ -7,7 +7,8 @@ import Foundation
 /// profile has to grant everything the app was signed with, and keep every
 /// certificate its current profile allows; anything else is signed again in
 /// full, as before, and the refresh's answer says why in a few words
-/// (BariStore's issue 56).
+/// (BariStore's issue 56). An app whose own IPA isn't here (`OwnIPA`) is
+/// renewed this way or not at all.
 enum QuickRefresh {
     /// The UserDefaults key `@AppStorage` reads; on unless turned off.
     static let key = "quickRefresh"
@@ -33,6 +34,34 @@ enum QuickRefresh {
         return (groups, caps)
     }
 
+    /// Why `app` has to be signed again whatever Apple answers, in short; nil
+    /// when a new profile may do. `ipaVersion` is its own IPA's, nil without
+    /// one: a newer one is an update the refresh brings (so may be another build
+    /// of the same version, which has no age), while an older one would take
+    /// back an app that has updated itself. `recustomized` is whether its
+    /// Customize choices were saved since iLoader X installed it: they go in
+    /// as it's signed.
+    static func signsAgain(_ app: SideloadedAppStatus, ipaVersion: String?, recustomized: Bool = false) -> String? {
+        if recustomized { return "its customization has changed" }
+        if let ipaVersion, let installed = app.app.version, !installed.isEmpty,
+           ipaVersion != installed, !UpdateChecker.isNewer(installed, than: ipaVersion) {
+            return "its IPA here is another version"
+        }
+        return extensionProfilesInUse(app).isEmpty ? nil : "its extensions have profiles of their own"
+    }
+
+    /// The profiles of their own that `app`'s extensions run under, which a new
+    /// profile for the app does nothing for. iLoader X signs extensions with
+    /// the app's profile; other tools can give each its own, fetched along with
+    /// the app's. One that runs out a day or more before the app's is left over
+    /// from an earlier signing.
+    static func extensionProfilesInUse(_ app: SideloadedAppStatus) -> [ProvisioningProfile] {
+        guard let expires = app.current?.expirationDate else { return [] }
+        return app.extensionProfiles.filter {
+            ($0.expirationDate ?? .distantPast) > expires.addingTimeInterval(-86_400)
+        }
+    }
+
     private static func enabled(_ value: Any) -> Bool {
         switch value {
         case let b as Bool: return b
@@ -50,6 +79,10 @@ enum QuickRefresh {
         case "it was signed with another certificate": return L("it was signed with another certificate")
         case "its App ID had expired": return L("its App ID had expired")
         case "its new profile could not be installed": return L("its new profile could not be installed")
+        case "it has new entitlements": return L("it has new entitlements")
+        case "its IPA here is another version": return L("its IPA here is another version")
+        case "its customization has changed": return L("its customization has changed")
+        case "its extensions have profiles of their own": return L("its extensions have profiles of their own")
         default: return short
         }
     }

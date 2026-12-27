@@ -228,6 +228,13 @@ struct IPACustomizationStore: Equatable {
         }
     }
 
+    /// When the choices that apply to the IPA at `ipa` were last saved, nil
+    /// when none do.
+    func saved(for ipa: URL) -> Date? {
+        guard applicable(to: ipa) != nil, let id = IPALibrary.appInfo(at: ipa)?.bundleID else { return nil }
+        return (try? FileManager.default.attributesOfItem(atPath: file(id, "json").path))?[.modificationDate] as? Date
+    }
+
     /// The icon saved for `bundleID`, if one was picked.
     func icon(bundleID: String) -> UIImage? {
         UIImage(contentsOfFile: file(bundleID, "png").path)
@@ -266,10 +273,17 @@ struct IPACustomizationStore: Equatable {
         guard let saved = load(bundleID: info.bundleID)?.resolved(for: info),
               !saved.changesNothing,
               (IPALibrary.knownSource(ofIPAAt: ipa) != nil) == forKnownBuilds else { return info }
+        var facts = info.facts
+        if let version = saved.version {
+            // `apply` writes it as both.
+            facts.version = version
+            facts.build = version
+        }
         return IPALibrary.AppInfo(bundleID: saved.bundleID ?? info.bundleID,
                                   name: saved.name ?? info.name,
                                   version: saved.version ?? info.version,
-                                  minimumOS: saved.minimumOS ?? info.minimumOS)
+                                  minimumOS: saved.minimumOS ?? info.minimumOS,
+                                  facts: facts)
     }
 
     private func file(_ bundleID: String, _ ext: String) -> URL {

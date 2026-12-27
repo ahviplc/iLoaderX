@@ -318,10 +318,6 @@ let spanishStrings: [String: String] = [
     "Checking the certificate": "Comprobando el certificado",
     "SideStore opens and sends back its certificate. iLoader X then signs with it too, so on a free Apple ID neither app has to revoke the other's.":
         "SideStore se abre y devuelve su certificado. Luego iLoader X también firma con él, así que con un Apple ID gratuito ninguna de las dos apps tiene que revocar el de la otra.",
-    "Apple won't issue a second signing certificate for this Apple ID. If SideStore made the one it has, iLoader X can sign with that one too, and nothing is revoked. Revoking it lets the install continue as well — but it can't be undone.":
-        "Apple no emitirá un segundo certificado de firma para este Apple ID. Si el que tiene lo creó SideStore, iLoader X también puede firmar con él y no se revoca nada. Revocarlo también permite continuar la instalación, pero no se puede deshacer.",
-    "If SideStore made it, tap “Use SideStore's certificate” above: iLoader X signs with that one too, and nothing is revoked.":
-        "Si lo creó SideStore, toca “Usar el certificado de SideStore” arriba: iLoader X también firmará con ese y no se revoca nada.",
     "iLoader X signs with “%@” from now on. Nothing was revoked, so the apps already signed with it keep working.":
         "A partir de ahora iLoader X firma con “%@”. No se ha revocado nada, así que las apps ya firmadas con él siguen funcionando.",
     "iLoader X already signs with “%@”.": "iLoader X ya firma con “%@”.",
@@ -501,10 +497,6 @@ let spanishStrings: [String: String] = [
         "%@ se firmará de nuevo con tu certificado y se instalará sobre la copia de este dispositivo. Conserva sus datos.",
     "%d apps will be signed again with your certificate and installed over the copies on this device. They keep their data.":
         "%d apps se firmarán de nuevo con tu certificado y se instalarán sobre las copias de este dispositivo. Conservan sus datos.",
-    "%d app can be signed again from an IPA already on this iPhone.":
-        "%d app puede firmarse de nuevo desde un IPA que ya está en este iPhone.",
-    "%d apps can be signed again from IPAs already on this iPhone.":
-        "%d apps pueden firmarse de nuevo desde IPA que ya están en este iPhone.",
     "Reload": "Recargar",
     "Waiting": "En espera",
     "In progress": "En curso",
@@ -2369,4 +2361,99 @@ let spanishStrings: [String: String] = [
         "Sesión cerrada. El próximo inicio de sesión crea una identidad nueva y puede pedir un código de verificación.",
     "Apple refused every anisette identity made on this iPhone (error -29004, “possible environment mismatch”) before checking your password. It isn't about your Apple ID or your password: Apple takes only a few new identities, at random. Try again: iLoader X goes on with new ones, and keeps the first one Apple takes.":
         "Apple ha rechazado todas las identidades anisette creadas en este iPhone (error -29004, “possible environment mismatch”) antes de comprobar tu contraseña. No es tu Apple ID ni tu contraseña: Apple solo acepta unas pocas identidades nuevas, al azar. Inténtalo de nuevo: iLoader X sigue con otras nuevas y conserva la primera que Apple acepte.",
+
+    // MARK: - SideInstaller 2.7.2
+
+    "My apps|Refresh":
+        "Renovar",
+    "LiveContainer doesn't have %@ any more, or hides or locks it. Load the apps again.":
+        "LiveContainer ya no tiene %@, o la oculta o la bloquea. Vuelve a cargar las apps.",
+    "“%@” (%@) will be removed. iLoader X can still refresh an app installed from it with a new provisioning profile, but can't sign the app again without this file.":
+        "Se eliminará “%@” (%@). iLoader X podrá seguir renovando una app instalada desde este archivo con un nuevo perfil de aprovisionamiento, pero sin él no podrá volver a firmarla.",
+    "Refresh every day":
+        "Renovar cada día",
+    "In the Shortcuts app, make a new shortcut.":
+        "En la app Atajos, crea un atajo nuevo.",
+    "Add “Set VPN”, and have it connect to Loopback.":
+        "Añade “Ajustar VPN” y haz que se conecte a Loopback.",
+    "Add iLoader X's “Refresh All Apps”, then “Show Notification” with its result.":
+        "Añade “Refresh All Apps” de iLoader X y después “Mostrar notificación” con su resultado.",
+    "Under Automation, add “Time of Day”: Daily and Run Immediately. Then pick the shortcut.":
+        "En Automatización, añade “Momento del día”: Diariamente y Ejecutar inmediatamente. Después elige el atajo.",
+    "If you're signed in to SideStore with this Apple ID, tap “Use SideStore's certificate” above: iLoader X signs with that one too, and nothing is revoked.":
+        "Si has iniciado sesión en SideStore con este Apple ID, toca “Usar el certificado de SideStore” arriba: iLoader X también firmará con ese y no se revoca nada.",
+    "it has new entitlements":
+        "tiene nuevos derechos",
+    "its IPA here is another version":
+        "su IPA aquí es de otra versión",
+    "its customization has changed":
+        "su personalización ha cambiado",
+    "its extensions have profiles of their own":
+        "sus extensiones tienen perfiles propios",
+    "Refresh them every day with Shortcuts":
+        "Renuévalas cada día con Atajos",
+    "%@ has to be signed again this time, and iLoader X doesn't have the IPA it was installed from. Install it again from the Install tab, with that IPA or a newer one. It keeps its data.":
+        "Esta vez hay que volver a firmar %@, y iLoader X no tiene el IPA desde el que se instaló. Instálala de nuevo desde la pestaña Instalar, con ese IPA o uno más reciente. Conserva sus datos.",
+    "%@ will get a new provisioning profile from Apple, so its seven days start over. If that isn't enough, it's signed and installed again. It keeps its data.":
+        "%@ recibirá un nuevo perfil de aprovisionamiento de Apple y sus siete días empezarán de cero. Si no basta, se firmará y se instalará de nuevo. Conserva sus datos.",
+    "%d apps will get new provisioning profiles from Apple, so their seven days start over. Where that isn't enough, the app is signed and installed again. They keep their data.":
+        "%d apps recibirán nuevos perfiles de aprovisionamiento de Apple y sus siete días empezarán de cero. Si a alguna no le basta, se firmará y se instalará de nuevo. Conservan sus datos.",
+    "%d app can be refreshed from this page.":
+        "%d app puede renovarse desde esta página.",
+    "%d apps can be refreshed from this page.":
+        "%d apps pueden renovarse desde esta página.",
+    "SideStore didn't send its certificate. If you haven't signed in to SideStore yet, it has none: sign in there with this Apple ID, then try again.":
+        "SideStore no ha enviado su certificado. Si aún no has iniciado sesión en SideStore, no tiene ninguno: inicia sesión allí con este Apple ID y vuelve a intentarlo.",
+    "This is a build from before a release, so it may be unstable. It's installed over the copy on this iPhone, which keeps its data.":
+        "Es una compilación anterior a una versión, así que puede ser inestable. Se instala sobre la copia de este iPhone, que conserva sus datos.",
+    "Beta builds":
+        "Versiones beta",
+    "Builds from before a release. They may be unstable.":
+        "Compilaciones anteriores a una versión. Pueden ser inestables.",
+    "Screenshots":
+        "Capturas de pantalla",
+    "Apple won't issue a second signing certificate for this Apple ID. If you're signed in to SideStore with it, iLoader X can sign with SideStore's certificate too, and nothing is revoked. Otherwise, revoke the one it has: the install then continues, but it can't be undone.":
+        "Apple no emitirá un segundo certificado de firma para este Apple ID. Si has iniciado sesión en SideStore con este Apple ID, iLoader X también puede firmar con el certificado de SideStore y no se revoca nada. Si no, revoca el que ya tiene: la instalación continúa, pero no se puede deshacer.",
+    "Apple kept %d of %d: %@":
+        "Apple ha conservado %d de %d: %@",
+    "Saved. %@ gets its app groups once it's signed and installed again.":
+        "Guardado. %@ tendrá sus grupos de apps cuando se firme y se instale de nuevo.",
+    "Remove this device?":
+        "¿Quitar este dispositivo?",
+    "Delete this profile?":
+        "¿Eliminar este perfil?",
+    "Delete all %d profiles?":
+        "¿Eliminar los %d perfiles?",
+    "Delete all":
+        "Eliminar todos",
+    "Profiles made for “%@” stop counting for it. Apple may keep it in the list as disabled, and on a paid team it still takes its place this membership year.":
+        "Los perfiles creados para “%@” dejan de valer para él. Apple puede dejarlo en la lista como desactivado y, en un equipo de pago, sigue ocupando su plaza este año de suscripción.",
+    "“%@” goes from Apple's portal. Installed apps keep opening until they expire.":
+        "“%@” desaparece del portal de Apple. Las apps instaladas siguen abriéndose hasta que caducan.",
+    "Those made by hand too. Installed apps keep opening until they expire, and Apple makes a new profile at the next install or refresh.":
+        "También los creados a mano. Las apps instaladas siguen abriéndose hasta que caducan, y Apple crea un perfil nuevo en la próxima instalación o renovación.",
+    "Disabled":
+        "Desactivado",
+    "Add capabilities":
+        "Añadir capacidades",
+    "Provisioning profiles":
+        "Perfiles de aprovisionamiento",
+    "No provisioning profiles yet.":
+        "Aún no hay perfiles de aprovisionamiento.",
+    "Your team has no app groups yet. Add one under App groups.":
+        "Tu equipo aún no tiene grupos de apps. Añade uno en Grupos de apps.",
+    "Saving puts these in place of the ones it has.":
+        "Al guardar, estos sustituyen a los que tiene.",
+    "It has app groups on. Apple tells which only in its profile.":
+        "Tiene los grupos de apps activados. Apple solo dice cuáles en su perfil.",
+    "Read its app groups":
+        "Leer sus grupos de apps",
+    "In LiveContainer":
+        "En LiveContainer",
+    "LiveContainer's apps couldn't be read: %@":
+        "No se han podido leer las apps de LiveContainer: %@",
+    "No apps to list. Hidden and locked apps, and those LiveContainer shares with its copies, aren't shown.":
+        "No hay apps que mostrar. Las apps ocultas y bloqueadas, y las que LiveContainer comparte con sus copias, no aparecen.",
+    "Each opens straight in LiveContainer, with JIT on.":
+        "Cada una se abre directamente en LiveContainer, con JIT activo.",
 ]

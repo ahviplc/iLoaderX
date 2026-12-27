@@ -311,10 +311,6 @@ let chineseStrings: [String: String] = [
     "Checking the certificate": "正在检查证书",
     "SideStore opens and sends back its certificate. iLoader X then signs with it too, so on a free Apple ID neither app has to revoke the other's.":
         "SideStore 会打开并发回它的证书。之后 iLoader X 也用它签名，这样在免费 Apple ID 上两个 App 都不必吊销对方的证书。",
-    "Apple won't issue a second signing certificate for this Apple ID. If SideStore made the one it has, iLoader X can sign with that one too, and nothing is revoked. Revoking it lets the install continue as well — but it can't be undone.":
-        "Apple 不会为此 Apple ID 签发第二个签名证书。如果已有的证书是 SideStore 创建的，iLoader X 也可以用它签名，无需吊销任何证书。吊销它同样可以让安装继续——但此操作无法撤回。",
-    "If SideStore made it, tap “Use SideStore's certificate” above: iLoader X signs with that one too, and nothing is revoked.":
-        "如果它是 SideStore 创建的，请点按上方的“使用 SideStore 的证书”：iLoader X 也会用它签名，不会吊销任何证书。",
     "iLoader X signs with “%@” from now on. Nothing was revoked, so the apps already signed with it keep working.":
         "从现在起 iLoader X 使用“%@”签名。没有吊销任何证书，因此已用它签名的 App 会继续正常运行。",
     "iLoader X already signs with “%@”.": "iLoader X 已经在使用“%@”签名。",
@@ -482,10 +478,6 @@ let chineseStrings: [String: String] = [
         "%@ 将用你的证书重新签名，并覆盖安装到本设备上的副本。数据会保留。",
     "%d apps will be signed again with your certificate and installed over the copies on this device. They keep their data.":
         "%d 个应用将用你的证书重新签名，并覆盖安装到本设备上的副本。数据会保留。",
-    "%d app can be signed again from an IPA already on this iPhone.":
-        "有 %d 个应用可以用这台 iPhone 上已有的 IPA 重新签名。",
-    "%d apps can be signed again from IPAs already on this iPhone.":
-        "有 %d 个应用可以用这台 iPhone 上已有的 IPA 重新签名。",
     "Reload": "重新读取",
     "Waiting": "等待中",
     "In progress": "进行中",
@@ -2296,4 +2288,99 @@ let chineseStrings: [String: String] = [
         "已退出登录。下次登录会生成新的身份，并可能要求输入验证码。",
     "Apple refused every anisette identity made on this iPhone (error -29004, “possible environment mismatch”) before checking your password. It isn't about your Apple ID or your password: Apple takes only a few new identities, at random. Try again: iLoader X goes on with new ones, and keeps the first one Apple takes.":
         "Apple 在检查密码之前就拒绝了在这台 iPhone 上创建的所有 anisette 身份（错误 -29004，“possible environment mismatch”）。这与你的 Apple ID 或密码无关：Apple 只会随机接受少数新身份。请重试：iLoader X 会继续使用新的身份，并保留 Apple 接受的第一个。",
+
+    // MARK: - SideInstaller 2.7.2
+
+    "My apps|Refresh":
+        "续签",
+    "LiveContainer doesn't have %@ any more, or hides or locks it. Load the apps again.":
+        "LiveContainer 中已没有 %@，或者它被隐藏或锁定了。请重新加载应用。",
+    "“%@” (%@) will be removed. iLoader X can still refresh an app installed from it with a new provisioning profile, but can't sign the app again without this file.":
+        "“%@”（%@）将被移除。iLoader X 仍可用新的描述文件为由它安装的应用续签，但没有这个文件就无法重新签名。",
+    "Refresh every day":
+        "每天续签",
+    "In the Shortcuts app, make a new shortcut.":
+        "在“快捷指令”App 中新建一个快捷指令。",
+    "Add “Set VPN”, and have it connect to Loopback.":
+        "添加“设定VPN”，让它连接到 Loopback。",
+    "Add iLoader X's “Refresh All Apps”, then “Show Notification” with its result.":
+        "添加 iLoader X 的“Refresh All Apps”，再添加“显示通知”并使用其结果。",
+    "Under Automation, add “Time of Day”: Daily and Run Immediately. Then pick the shortcut.":
+        "在“自动化”中添加“特定时间”：选“每天”和“立即运行”，然后选择该快捷指令。",
+    "If you're signed in to SideStore with this Apple ID, tap “Use SideStore's certificate” above: iLoader X signs with that one too, and nothing is revoked.":
+        "如果你已用此 Apple ID 登录 SideStore，请点按上方的“使用 SideStore 的证书”：iLoader X 也会用它签名，不会吊销任何证书。",
+    "it has new entitlements":
+        "它有新的权限",
+    "its IPA here is another version":
+        "这里的 IPA 是另一个版本",
+    "its customization has changed":
+        "它的自定义设置已更改",
+    "its extensions have profiles of their own":
+        "它的扩展有各自的描述文件",
+    "Refresh them every day with Shortcuts":
+        "用“快捷指令”每天续签",
+    "%@ has to be signed again this time, and iLoader X doesn't have the IPA it was installed from. Install it again from the Install tab, with that IPA or a newer one. It keeps its data.":
+        "%@ 这次需要重新签名，但 iLoader X 没有安装它时所用的 IPA。请在“安装”标签页用那个 IPA 或更新的 IPA 重新安装。数据会保留。",
+    "%@ will get a new provisioning profile from Apple, so its seven days start over. If that isn't enough, it's signed and installed again. It keeps its data.":
+        "%@ 将从 Apple 获取新的描述文件，七天重新开始计算。如果这样还不够，会重新签名并安装。数据会保留。",
+    "%d apps will get new provisioning profiles from Apple, so their seven days start over. Where that isn't enough, the app is signed and installed again. They keep their data.":
+        "%d 个应用将从 Apple 获取新的描述文件，七天重新开始计算。如果某个应用这样还不够，会重新签名并安装。数据会保留。",
+    "%d app can be refreshed from this page.":
+        "有 %d 个应用可以从本页续签。",
+    "%d apps can be refreshed from this page.":
+        "有 %d 个应用可以从本页续签。",
+    "SideStore didn't send its certificate. If you haven't signed in to SideStore yet, it has none: sign in there with this Apple ID, then try again.":
+        "SideStore 没有发来它的证书。如果你还没有登录 SideStore，它就没有证书：请先在 SideStore 中用此 Apple ID 登录，然后重试。",
+    "This is a build from before a release, so it may be unstable. It's installed over the copy on this iPhone, which keeps its data.":
+        "这是正式发布前的构建，可能不稳定。它会覆盖安装到此 iPhone 上的副本，并保留其数据。",
+    "Beta builds":
+        "测试版构建",
+    "Builds from before a release. They may be unstable.":
+        "正式发布前的构建，可能不稳定。",
+    "Screenshots":
+        "截屏",
+    "Apple won't issue a second signing certificate for this Apple ID. If you're signed in to SideStore with it, iLoader X can sign with SideStore's certificate too, and nothing is revoked. Otherwise, revoke the one it has: the install then continues, but it can't be undone.":
+        "Apple 不会为此 Apple ID 签发第二个签名证书。如果你已用此 Apple ID 登录 SideStore，iLoader X 也可以用 SideStore 的证书签名，无需吊销任何证书。否则，请吊销已有的那个：安装会继续，但此操作无法撤回。",
+    "Apple kept %d of %d: %@":
+        "Apple 保留了 %d 个，共 %d 个：%@",
+    "Saved. %@ gets its app groups once it's signed and installed again.":
+        "已保存。%@ 重新签名并安装后才会获得它的 App 群组。",
+    "Remove this device?":
+        "移除此设备？",
+    "Delete this profile?":
+        "删除此描述文件？",
+    "Delete all %d profiles?":
+        "删除全部 %d 个描述文件？",
+    "Delete all":
+        "全部删除",
+    "Profiles made for “%@” stop counting for it. Apple may keep it in the list as disabled, and on a paid team it still takes its place this membership year.":
+        "为“%@”制作的描述文件将不再对它有效。Apple 可能会将它以停用状态保留在列表中；在付费团队中，它在本会员年度内仍占用名额。",
+    "“%@” goes from Apple's portal. Installed apps keep opening until they expire.":
+        "“%@”会从 Apple 的门户中移除。已安装的 App 在过期前仍可打开。",
+    "Those made by hand too. Installed apps keep opening until they expire, and Apple makes a new profile at the next install or refresh.":
+        "手动创建的也包括在内。已安装的 App 在过期前仍可打开，Apple 会在下次安装或续签时创建新的描述文件。",
+    "Disabled":
+        "已停用",
+    "Add capabilities":
+        "添加功能",
+    "Provisioning profiles":
+        "描述文件",
+    "No provisioning profiles yet.":
+        "还没有描述文件。",
+    "Your team has no app groups yet. Add one under App groups.":
+        "你的团队还没有 App 群组。请在“App 群组”中添加一个。",
+    "Saving puts these in place of the ones it has.":
+        "保存后，这些会取代它现有的群组。",
+    "It has app groups on. Apple tells which only in its profile.":
+        "它启用了 App 群组。具体是哪些，Apple 只在它的描述文件中说明。",
+    "Read its app groups":
+        "读取它的 App 群组",
+    "In LiveContainer":
+        "在 LiveContainer 中",
+    "LiveContainer's apps couldn't be read: %@":
+        "无法读取 LiveContainer 中的应用：%@",
+    "No apps to list. Hidden and locked apps, and those LiveContainer shares with its copies, aren't shown.":
+        "没有可列出的应用。隐藏和锁定的应用，以及 LiveContainer 与其副本共享的应用不会显示。",
+    "Each opens straight in LiveContainer, with JIT on.":
+        "每个应用都会直接在 LiveContainer 中打开，并开启 JIT。",
 ]

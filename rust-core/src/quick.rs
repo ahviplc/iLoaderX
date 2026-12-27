@@ -9,8 +9,16 @@
 //! every certificate the app's current profile allows: the app was signed with
 //! one of those, so with all of them still there it opens as before. An app
 //! group or Increased Memory Limit missing is given back to the App ID, and the
-//! profile asked for again (as siboot X does). Anything else is answered with
-//! why, in a few words, and Swift signs that app again, as before.
+//! profile asked for again (as siboot X does). An App ID Apple has let expire is
+//! registered again under the same identifier, and given the same back
+//! (SideInstaller 2.7.2): the app itself doesn't need signing for that. Anything
+//! else is answered with why, in a few words, and Swift signs that app again,
+//! as before.
+//!
+//! Three more things have it signed again, as in SideInstaller 2.7.2: a profile
+//! that doesn't list the iPhone, one that runs out before the current one, and
+//! one that grants more than the current one does, turned on since, which only
+//! counts once the app is signed with it.
 
 use std::collections::HashSet;
 use std::ffi::c_char;
@@ -36,6 +44,7 @@ pub const INCREASED_MEMORY: &str = "com.apple.developer.kernel.increased-memory-
 pub const ANOTHER_CERTIFICATE: &str = "it was signed with another certificate";
 pub const APP_ID_EXPIRED: &str = "its App ID had expired";
 pub const NO_NEW_PROFILE: &str = "its new profile could not be installed";
+pub const NEW_ENTITLEMENTS: &str = "it has new entitlements";
 
 /// One app to renew: its bundle ID as installed (its App ID's identifier),
 /// what it was signed with, and its current profile (base64), whose
@@ -49,6 +58,16 @@ pub struct Ask {
     pub caps: Vec<String>,
     #[serde(default)]
     pub old_profile: String,
+    /// What to call its App ID, if that has to be registered again.
+    #[serde(default)]
+    pub name: String,
+    /// The iPhone it's for, which the new profile has to list; "" when unknown.
+    #[serde(default)]
+    pub udid: String,
+    /// There's no IPA to sign it again from: a new profile that grants more
+    /// than the current one will do.
+    #[serde(default)]
+    pub profile_only: bool,
 }
 
 /// The answer for one app: its new profile (base64) and when it expires, or
@@ -70,6 +89,8 @@ pub struct Read {
     pub groups: Vec<String>,
     pub entitlements: plist::Dictionary,
     pub certificates: Vec<Vec<u8>>,
+    /// UDIDs; empty for a profile that covers every device.
+    pub devices: Vec<String>,
 }
 
 /// A profile's plist, found inside its CMS wrapper as StikDebug and the Swift
@@ -100,6 +121,7 @@ pub fn read_profile(blob: &[u8]) -> Option<Read> {
         groups: strings(entitlements.get(APP_GROUPS)),
         entitlements,
         certificates,
+        devices: strings(dict.get("ProvisionedDevices")),
     })
 }
 
@@ -133,12 +155,26 @@ pub struct Lacks {
     pub caps: Vec<String>,
     pub certificates: bool,
     pub other: String,
+    /// What it grants that the current one doesn't: nothing it lacks, but
+    /// nothing the app has either until it's signed again.
+    pub added: Vec<String>,
 }
 
 impl Lacks {
     pub fn none(&self) -> bool {
-        self.groups.is_empty() && self.caps.is_empty() && !self.certificates && self.other.is_empty()
+        *self == Lacks::default()
     }
+}
+
+/// What `new` grants that `old` doesn't: entitlements that are on, and app
+/// groups.
+fn added(new: &Read, old: &Read) -> Vec<String> {
+    new.entitlements
+        .iter()
+        .filter(|(key, value)| key.as_str() != APP_GROUPS && on(Some(value)) && !on(old.entitlements.get(key)))
+        .map(|(key, _)| key.clone())
+        .chain(new.groups.iter().filter(|g| !old.groups.contains(g)).cloned())
+        .collect()
 }
 
 pub fn lacks(ask: &Ask, new: &Read, old: Option<&Read>, now: i64) -> Lacks {
@@ -147,6 +183,13 @@ pub fn lacks(ask: &Ask, new: &Read, old: Option<&Read>, now: i64) -> Lacks {
         l.other = format!("it's for {}", new.application_identifier);
     } else if new.expires <= now {
         l.other = "it has expired".into();
+    } else if old.is_some_and(|old| new.expires < old.expires) {
+        l.other = "it runs out before the current one".into();
+    } else if !ask.udid.is_empty()
+        && !new.devices.is_empty()
+        && !new.devices.iter().any(|d| d.eq_ignore_ascii_case(&ask.udid))
+    {
+        l.other = "it doesn't list this device".into();
     }
     l.groups = ask.groups.iter().filter(|g| !new.groups.contains(g)).cloned().collect();
     l.caps = ask.caps.iter().filter(|c| !on(new.entitlements.get(c.as_str()))).cloned().collect();
@@ -160,6 +203,9 @@ pub fn lacks(ask: &Ask, new: &Read, old: Option<&Read>, now: i64) -> Lacks {
         }
         _ => true,
     };
+    if let (false, Some(old)) = (ask.profile_only, old) {
+        l.added = added(new, old);
+    }
     l
 }
 
@@ -208,6 +254,19 @@ async fn fetch(dev: &mut DeveloperSession, team: &DeveloperTeam, app_id: &AppId)
         .map_err(|e| format!("its profile: {}", report_text(&e)))
 }
 
+/// Registers again an App ID that Apple let expire (a free team's lasts seven
+/// days), under the same identifier. What it granted is given back once its
+/// profile shows what's missing.
+async fn register(dev: &mut DeveloperSession, team: &DeveloperTeam, ask: &Ask) -> Result<AppId, String> {
+    let name = if ask.name.trim().is_empty() { &ask.bundle_id } else { &ask.name };
+    let app_id = dev
+        .add_app_id(team, name, &ask.bundle_id, None)
+        .await
+        .map_err(|e| report_text(&e))?;
+    tracing::info!("Quick refresh: the App ID {} had expired and is registered again", ask.bundle_id);
+    Ok(app_id)
+}
+
 fn signed_again(bundle_id: &str, why: String, short: &str) -> Got {
     tracing::info!("Quick refresh: {bundle_id} is signed again: {why}");
     Got { bundle_id: bundle_id.into(), why, short: short.into(), ..Got::default() }
@@ -225,9 +284,16 @@ pub async fn quick_profiles(dev: &mut DeveloperSession, team: &DeveloperTeam, as
     let b64 = base64::engine::general_purpose::STANDARD;
     let mut out = Vec::new();
     for ask in asks {
-        let Some(mut app_id) = listing.app_ids.iter().find(|a| a.identifier == ask.bundle_id).cloned() else {
-            out.push(signed_again(&ask.bundle_id, "its App ID isn't there any more".into(), APP_ID_EXPIRED));
-            continue;
+        let listed = listing.app_ids.iter().find(|a| a.identifier == ask.bundle_id).cloned();
+        let mut app_id = match listed {
+            Some(app_id) => app_id,
+            None => match register(dev, team, ask).await {
+                Ok(app_id) => app_id,
+                Err(e) => {
+                    out.push(signed_again(&ask.bundle_id, format!("its App ID isn't there any more: {e}"), APP_ID_EXPIRED));
+                    continue;
+                }
+            },
         };
         let old = b64.decode(ask.old_profile.as_bytes()).ok().and_then(|b| read_profile(&b));
         let mut blob = match fetch(dev, team, &app_id).await {
@@ -260,6 +326,9 @@ pub async fn quick_profiles(dev: &mut DeveloperSession, team: &DeveloperTeam, as
         if l.none() {
             let expires = read_profile(&blob).map_or(0, |r| r.expires);
             out.push(Got { bundle_id: ask.bundle_id.clone(), profile: b64.encode(&blob), expires, ..Got::default() });
+        } else if l == (Lacks { added: l.added.clone(), ..Lacks::default() }) {
+            out.push(signed_again(&ask.bundle_id, format!("its new profile also grants {}", l.added.join(", ")),
+                                  NEW_ENTITLEMENTS));
         } else if l.certificates && l.other.is_empty() && l.groups.is_empty() && l.caps.is_empty() {
             out.push(signed_again(&ask.bundle_id, "its new profile doesn't list the certificate it was signed with".into(),
                                   ANOTHER_CERTIFICATE));
@@ -367,10 +436,10 @@ mod tests {
             bundle_id: "com.a.T1".into(),
             groups: vec!["group.a".into()],
             caps: vec![INCREASED_MEMORY.into()],
-            old_profile: String::new(),
+            ..Ask::default()
         };
-        let old = read_profile(&profile("T1.com.a.T1", 100, &["group.a"], &[], &[b"c1"])).unwrap();
         let mem = (INCREASED_MEMORY, plist::Value::Boolean(true));
+        let old = read_profile(&profile("T1.com.a.T1", 100, &["group.a"], std::slice::from_ref(&mem), &[b"c1"])).unwrap();
         let full = read_profile(&profile("T1.com.a.T1", 500, &["group.a"], std::slice::from_ref(&mem), &[b"c1", b"c2"])).unwrap();
         assert!(lacks(&ask, &full, Some(&old), 200).none());
         // Expired, or another App ID's.
@@ -386,5 +455,35 @@ mod tests {
         let moved = read_profile(&profile("T1.com.a.T1", 500, &["group.a"], std::slice::from_ref(&mem), &[b"c2"])).unwrap();
         assert!(lacks(&ask, &moved, Some(&old), 200).certificates);
         assert!(lacks(&ask, &full, None, 200).certificates);
+        // One that runs out sooner than the current one.
+        let later = Read { expires: 900, ..old.clone() };
+        assert_eq!(lacks(&ask, &full, Some(&later), 200).other, "it runs out before the current one");
+    }
+
+    #[test]
+    fn a_new_profile_has_to_list_the_iphone() {
+        let ask = Ask { bundle_id: "com.a.T1".into(), udid: "00008110-AB".into(), ..Ask::default() };
+        let old = read_profile(&profile("T1.com.a.T1", 100, &[], &[], &[b"c1"])).unwrap();
+        let mut new = Read { expires: 500, ..old.clone() };
+        // One that names no devices covers them all, or couldn't say.
+        assert!(lacks(&ask, &new, Some(&old), 200).none());
+        new.devices = vec!["00008110-CD".into()];
+        assert_eq!(lacks(&ask, &new, Some(&old), 200).other, "it doesn't list this device");
+        assert!(lacks(&Ask { udid: String::new(), ..ask.clone() }, &new, Some(&old), 200).none());
+        new.devices.push("00008110-ab".into());
+        assert!(lacks(&ask, &new, Some(&old), 200).none());
+    }
+
+    #[test]
+    fn what_was_turned_on_since_takes_signing_again() {
+        let ask = Ask { bundle_id: "com.a.T1".into(), ..Ask::default() };
+        let old = read_profile(&profile("T1.com.a.T1", 100, &["group.a"], &[], &[b"c1"])).unwrap();
+        let caps = [(INCREASED_MEMORY, plist::Value::Boolean(true)), ("com.apple.developer.siri", false.into())];
+        let new = read_profile(&profile("T1.com.a.T1", 500, &["group.a", "group.b"], &caps, &[b"c1"])).unwrap();
+        let l = lacks(&ask, &new, Some(&old), 200);
+        assert_eq!(l.added, vec![INCREASED_MEMORY.to_string(), "group.b".to_string()]);
+        assert!(!l.none());
+        // With no IPA to sign it again from, it does.
+        assert!(lacks(&Ask { profile_only: true, ..ask }, &new, Some(&old), 200).none());
     }
 }

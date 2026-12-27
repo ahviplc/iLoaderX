@@ -36,7 +36,7 @@ struct SideloadedAppEntity: AppEntity {
     @Property(title: "Days Left")
     var daysLeft: Int?
 
-    /// True when iLoader X has the app's IPA to sign it again from.
+    /// True when iLoader X installed the app or has its IPA.
     @Property(title: "Can Be Refreshed")
     var canBeRefreshed: Bool
 
@@ -129,7 +129,7 @@ struct GetSideloadedAppsIntent: AppIntent, ForegroundContinuableIntent {
 struct RefreshAllAppsIntent: AppIntent, ForegroundContinuableIntent {
     static let title: LocalizedStringResource = "Refresh All Apps"
     static let description = IntentDescription(
-        "Signs every sideloaded app iLoader X has the IPA of again with your Apple ID and installs it over itself, so its seven days start over, as Refresh all does. The apps keep their data. Runs over Loopback.",
+        "Renews every sideloaded app iLoader X installed, or has the IPA of, with your Apple ID, so its seven days start over, as Refresh all does. The apps keep their data. Runs over Loopback.",
         categoryName: "Sideloaded Apps",
         searchKeywords: ["refresh", "resign", "renew", "expire", "seven days"])
 
@@ -149,7 +149,7 @@ struct RefreshAllAppsIntent: AppIntent, ForegroundContinuableIntent {
 struct RefreshAppIntent: AppIntent, ForegroundContinuableIntent {
     static let title: LocalizedStringResource = "Refresh App"
     static let description = IntentDescription(
-        "Signs one sideloaded app again with your Apple ID and installs it over itself, so its seven days start over. iLoader X needs the app's IPA for that. Runs over Loopback.",
+        "Renews one sideloaded app with your Apple ID, so its seven days start over. For an app something else installed, iLoader X needs its IPA. Runs over Loopback.",
         categoryName: "Sideloaded Apps",
         searchKeywords: ["refresh", "resign", "renew", "expire"])
 

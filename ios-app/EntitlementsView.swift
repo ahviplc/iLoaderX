@@ -76,10 +76,15 @@ struct AppIdentifier: Identifiable, Decodable, Equatable {
     /// When Apple frees it (a free team's, 7 days after it was made); nil
     /// when Apple gives no date (a paid team's).
     let expires: Date?
+    /// The capabilities it has on, by Apple's names; only the Developer
+    /// portal's list says.
+    var capabilities: [String] = []
+    /// Whether App Groups is one of them.
+    var grouped = false
 
     enum CodingKeys: String, CodingKey {
         case appIdId = "app_id_id"
-        case identifier, name, expires
+        case identifier, name, expires, capabilities, grouped
     }
 
     init(appIdId: String, identifier: String, name: String, expires: Date? = nil) {
@@ -96,6 +101,8 @@ struct AppIdentifier: Identifiable, Decodable, Equatable {
         name = try c.decode(String.self, forKey: .name)
         let seconds = try c.decodeIfPresent(Int64.self, forKey: .expires) ?? 0
         expires = seconds > 0 ? Date(timeIntervalSince1970: TimeInterval(seconds)) : nil
+        capabilities = try c.decodeIfPresent([String].self, forKey: .capabilities) ?? []
+        grouped = try c.decodeIfPresent(Bool.self, forKey: .grouped) ?? false
     }
 
     var id: String { appIdId }
@@ -484,12 +491,12 @@ final class EntitlementsManager: ObservableObject {
     /// Apple's answer as JSON. Throws `CancellationError` when the Apple ID
     /// was signed out meanwhile.
     @MainActor
-    func portal(_ request: [String: String]) async throws -> Data {
+    func portal(_ request: [String: Any]) async throws -> Data {
         let id = engine.normalizedAppleID, pw = engine.applePassword
         guard !id.isEmpty, !pw.isEmpty else {
             throw EngineError.message(ErrorHelp.explained(L("No Apple ID saved. Add one in Settings › Account.")))
         }
-        let json = String(decoding: try JSONEncoder().encode(request), as: UTF8.self)
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
         let began = signOuts
         if !isSignedIn { try await signIn(id: id, pw: pw) }
         let answer = try await onQueue { try self.performPortal(json) }

@@ -288,10 +288,6 @@ let turkishStrings: [String: String] = [
     "Checking the certificate": "Sertifika kontrol ediliyor",
     "SideStore opens and sends back its certificate. iLoader X then signs with it too, so on a free Apple ID neither app has to revoke the other's.":
         "SideStore açılır ve sertifikasını geri gönderir. iLoader X da onunla imzalar; böylece ücretsiz bir Apple kimliğinde iki uygulama birbirinin sertifikasını iptal etmek zorunda kalmaz.",
-    "Apple won't issue a second signing certificate for this Apple ID. If SideStore made the one it has, iLoader X can sign with that one too, and nothing is revoked. Revoking it lets the install continue as well — but it can't be undone.":
-        "Apple bu Apple kimliği için ikinci bir imzalama sertifikası vermez. SideStore elindeki sertifikayı oluşturduysa iLoader X de onunla imzalayabilir ve hiçbir şey iptal edilmez. İptal etmek yüklemenin sürmesini de sağlar — ama geri alınamaz.",
-    "If SideStore made it, tap “Use SideStore's certificate” above: iLoader X signs with that one too, and nothing is revoked.":
-        "SideStore oluşturduysa yukarıda “SideStore'un sertifikasını kullan”a dokun: iLoader X de onunla imzalar ve hiçbir şey iptal edilmez.",
     "iLoader X signs with “%@” from now on. Nothing was revoked, so the apps already signed with it keep working.":
         "iLoader X bundan sonra “%@” ile imzalıyor. Hiçbir şey iptal edilmedi, bu yüzden zaten bununla imzalanmış uygulamalar çalışmaya devam eder.",
     "iLoader X already signs with “%@”.": "iLoader X zaten “%@” ile imzalıyor.",
@@ -462,10 +458,6 @@ let turkishStrings: [String: String] = [
         "%@ sertifikanla yeniden imzalanıp bu cihazdaki kopyanın üzerine yüklenecek. Verileri korunur.",
     "%d apps will be signed again with your certificate and installed over the copies on this device. They keep their data.":
         "%d uygulama sertifikanla yeniden imzalanıp bu cihazdaki kopyaların üzerine yüklenecek. Verileri korunur.",
-    "%d app can be signed again from an IPA already on this iPhone.":
-        "%d uygulama, bu iPhone'da zaten bulunan bir IPA'dan yeniden imzalanabilir.",
-    "%d apps can be signed again from IPAs already on this iPhone.":
-        "%d uygulama, bu iPhone'da zaten bulunan IPA'lardan yeniden imzalanabilir.",
     "Reload": "Yeniden yükle",
     "Waiting": "Bekliyor",
     "In progress": "Devam ediyor",
@@ -2297,4 +2289,99 @@ let turkishStrings: [String: String] = [
         "Oturum kapatıldı. Bir sonraki giriş yeni bir kimlik oluşturur ve doğrulama kodu isteyebilir.",
     "Apple refused every anisette identity made on this iPhone (error -29004, “possible environment mismatch”) before checking your password. It isn't about your Apple ID or your password: Apple takes only a few new identities, at random. Try again: iLoader X goes on with new ones, and keeps the first one Apple takes.":
         "Apple, parolanı denetlemeden önce bu iPhone'da oluşturulan tüm anisette kimliklerini reddetti (hata -29004, “possible environment mismatch”). Sorun Apple ID'nde ya da parolanda değil: Apple yeni kimliklerden yalnızca birkaçını, rastgele kabul ediyor. Yeniden dene: iLoader X yenileriyle devam eder ve Apple'ın kabul ettiği ilk kimliği saklar.",
+
+    // MARK: - SideInstaller 2.7.2
+
+    "My apps|Refresh":
+        "Yenile",
+    "LiveContainer doesn't have %@ any more, or hides or locks it. Load the apps again.":
+        "%@ artık LiveContainer'da yok ya da gizli veya kilitli. Uygulamaları yeniden yükle.",
+    "“%@” (%@) will be removed. iLoader X can still refresh an app installed from it with a new provisioning profile, but can't sign the app again without this file.":
+        "“%@” (%@) kaldırılacak. iLoader X bu dosyadan yüklenen bir uygulamayı yeni bir sağlama profiliyle yenilemeye devam edebilir, ama bu dosya olmadan onu yeniden imzalayamaz.",
+    "Refresh every day":
+        "Her gün yenile",
+    "In the Shortcuts app, make a new shortcut.":
+        "Kestirmeler uygulamasında yeni bir kestirme oluştur.",
+    "Add “Set VPN”, and have it connect to Loopback.":
+        "“VPN’i Ayarla” ekle ve Loopback'e bağlanmasını sağla.",
+    "Add iLoader X's “Refresh All Apps”, then “Show Notification” with its result.":
+        "iLoader X'ın “Refresh All Apps” eylemini, ardından sonucuyla “Bildirimi Göster” eylemini ekle.",
+    "Under Automation, add “Time of Day”: Daily and Run Immediately. Then pick the shortcut.":
+        "Otomasyon bölümünde “Günün belirli bir saati” ekle: Her gün ve Hemen Çalıştır. Sonra kestirmeyi seç.",
+    "If you're signed in to SideStore with this Apple ID, tap “Use SideStore's certificate” above: iLoader X signs with that one too, and nothing is revoked.":
+        "SideStore'da bu Apple kimliğiyle oturum açtıysan yukarıda “SideStore'un sertifikasını kullan”a dokun: iLoader X de onunla imzalar ve hiçbir şey iptal edilmez.",
+    "it has new entitlements":
+        "yeni yetkileri var",
+    "its IPA here is another version":
+        "buradaki IPA'sı başka bir sürüm",
+    "its customization has changed":
+        "özelleştirmesi değişti",
+    "its extensions have profiles of their own":
+        "uzantılarının kendi profilleri var",
+    "Refresh them every day with Shortcuts":
+        "Kestirmeler ile her gün yenile",
+    "%@ has to be signed again this time, and iLoader X doesn't have the IPA it was installed from. Install it again from the Install tab, with that IPA or a newer one. It keeps its data.":
+        "%@ bu kez yeniden imzalanmalı, ama iLoader X'da onun yüklendiği IPA yok. Yükle sekmesinden o IPA'yla ya da daha yeni bir IPA'yla yeniden yükle. Verileri korunur.",
+    "%@ will get a new provisioning profile from Apple, so its seven days start over. If that isn't enough, it's signed and installed again. It keeps its data.":
+        "%@ Apple'dan yeni bir sağlama profili alacak ve yedi günü yeniden başlayacak. Bu yetmezse yeniden imzalanıp yüklenir. Verileri korunur.",
+    "%d apps will get new provisioning profiles from Apple, so their seven days start over. Where that isn't enough, the app is signed and installed again. They keep their data.":
+        "%d uygulama Apple'dan yeni sağlama profilleri alacak ve yedi günleri yeniden başlayacak. Bunun yetmediği uygulama yeniden imzalanıp yüklenir. Verileri korunur.",
+    "%d app can be refreshed from this page.":
+        "%d uygulama bu sayfadan yenilenebilir.",
+    "%d apps can be refreshed from this page.":
+        "%d uygulama bu sayfadan yenilenebilir.",
+    "SideStore didn't send its certificate. If you haven't signed in to SideStore yet, it has none: sign in there with this Apple ID, then try again.":
+        "SideStore sertifikasını göndermedi. SideStore'da henüz oturum açmadıysan sertifikası yoktur: orada bu Apple kimliğiyle oturum aç, sonra yeniden dene.",
+    "This is a build from before a release, so it may be unstable. It's installed over the copy on this iPhone, which keeps its data.":
+        "Bu, sürümden önceki bir derlemedir, bu yüzden kararsız olabilir. Bu iPhone'daki kopyanın üzerine yüklenir ve onun verileri korunur.",
+    "Beta builds":
+        "Beta derlemeleri",
+    "Builds from before a release. They may be unstable.":
+        "Sürümden önceki derlemeler. Kararsız olabilirler.",
+    "Screenshots":
+        "Ekran görüntüleri",
+    "Apple won't issue a second signing certificate for this Apple ID. If you're signed in to SideStore with it, iLoader X can sign with SideStore's certificate too, and nothing is revoked. Otherwise, revoke the one it has: the install then continues, but it can't be undone.":
+        "Apple bu Apple kimliği için ikinci bir imzalama sertifikası vermez. SideStore'da bu Apple kimliğiyle oturum açtıysan iLoader X de SideStore'un sertifikasıyla imzalayabilir ve hiçbir şey iptal edilmez. Açmadıysan zaten olanı iptal et: yükleme sürer, ama bu geri alınamaz.",
+    "Apple kept %d of %d: %@":
+        "Apple %d / %d tanesini tuttu: %@",
+    "Saved. %@ gets its app groups once it's signed and installed again.":
+        "Kaydedildi. %@, yeniden imzalanıp yüklendiğinde uygulama gruplarını alacak.",
+    "Remove this device?":
+        "Bu cihaz kaldırılsın mı?",
+    "Delete this profile?":
+        "Bu profil silinsin mi?",
+    "Delete all %d profiles?":
+        "%d profilin tümü silinsin mi?",
+    "Delete all":
+        "Tümünü sil",
+    "Profiles made for “%@” stop counting for it. Apple may keep it in the list as disabled, and on a paid team it still takes its place this membership year.":
+        "“%@” için yapılan profiller artık onun için geçerli olmaz. Apple onu listede devre dışı olarak tutabilir ve ücretli bir ekipte bu üyelik yılı boyunca yerini kaplamaya devam eder.",
+    "“%@” goes from Apple's portal. Installed apps keep opening until they expire.":
+        "“%@” Apple'ın portalından kalkar. Yüklü uygulamalar süreleri dolana kadar açılmaya devam eder.",
+    "Those made by hand too. Installed apps keep opening until they expire, and Apple makes a new profile at the next install or refresh.":
+        "Elle yapılanlar da dahil. Yüklü uygulamalar süreleri dolana kadar açılmaya devam eder ve Apple bir sonraki yükleme veya yenilemede yeni bir profil oluşturur.",
+    "Disabled":
+        "Devre dışı",
+    "Add capabilities":
+        "Yetenek ekle",
+    "Provisioning profiles":
+        "Sağlama profilleri",
+    "No provisioning profiles yet.":
+        "Henüz provizyon profili yok.",
+    "Your team has no app groups yet. Add one under App groups.":
+        "Ekibinin henüz uygulama grubu yok. Uygulama grupları bölümünden bir tane ekle.",
+    "Saving puts these in place of the ones it has.":
+        "Kaydettiğinde bunlar elindekilerin yerini alır.",
+    "It has app groups on. Apple tells which only in its profile.":
+        "Uygulama grupları açık. Apple hangileri olduğunu yalnızca profilinde söyler.",
+    "Read its app groups":
+        "Uygulama gruplarını oku",
+    "In LiveContainer":
+        "LiveContainer'da",
+    "LiveContainer's apps couldn't be read: %@":
+        "LiveContainer'ın uygulamaları okunamadı: %@",
+    "No apps to list. Hidden and locked apps, and those LiveContainer shares with its copies, aren't shown.":
+        "Listelenecek uygulama yok. Gizli ve kilitli uygulamalar ile LiveContainer'ın kopyalarıyla paylaştığı uygulamalar gösterilmez.",
+    "Each opens straight in LiveContainer, with JIT on.":
+        "Her biri JIT açık olarak doğrudan LiveContainer'da açılır.",
 ]

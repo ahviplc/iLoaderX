@@ -313,10 +313,6 @@ let japaneseStrings: [String: String] = [
     "Checking the certificate": "証明書を確認中",
     "SideStore opens and sends back its certificate. iLoader X then signs with it too, so on a free Apple ID neither app has to revoke the other's.":
         "SideStore が開き、証明書を送り返します。その後は iLoader X もその証明書で署名するので、無料の Apple ID でもどちらのアプリも相手の証明書を失効させる必要がなくなります。",
-    "Apple won't issue a second signing certificate for this Apple ID. If SideStore made the one it has, iLoader X can sign with that one too, and nothing is revoked. Revoking it lets the install continue as well — but it can't be undone.":
-        "Apple はこの Apple ID に 2 つ目の署名用証明書を発行しません。既存の証明書を SideStore が作成した場合は、iLoader X もその証明書で署名でき、何も失効しません。失効させてもインストールを続行できますが、この操作は取り消せません。",
-    "If SideStore made it, tap “Use SideStore's certificate” above: iLoader X signs with that one too, and nothing is revoked.":
-        "SideStore が作成した証明書なら、上の「SideStore の証明書を使う」をタップしてください。iLoader X もその証明書で署名し、何も失効しません。",
     "iLoader X signs with “%@” from now on. Nothing was revoked, so the apps already signed with it keep working.":
         "今後 iLoader X は「%@」で署名します。何も失効していないため、この証明書で署名済みのアプリはそのまま使えます。",
     "iLoader X already signs with “%@”.": "iLoader X はすでに「%@」で署名しています。",
@@ -485,10 +481,6 @@ let japaneseStrings: [String: String] = [
         "%@ をあなたの証明書で署名し直し、この端末にあるコピーに上書きインストールします。データはそのまま残ります。",
     "%d apps will be signed again with your certificate and installed over the copies on this device. They keep their data.":
         "%d 個のアプリをあなたの証明書で署名し直し、この端末にあるコピーに上書きインストールします。データはそのまま残ります。",
-    "%d app can be signed again from an IPA already on this iPhone.":
-        "この iPhone にある IPA から %d 個のアプリを署名し直せます。",
-    "%d apps can be signed again from IPAs already on this iPhone.":
-        "この iPhone にある IPA から %d 個のアプリを署名し直せます。",
     "Reload": "再読み込み",
     "Waiting": "待機中",
     "In progress": "実行中",
@@ -2317,4 +2309,99 @@ let japaneseStrings: [String: String] = [
         "サインアウトしました。次のサインインで新しいIDが作られ、確認コードを求められることがあります。",
     "Apple refused every anisette identity made on this iPhone (error -29004, “possible environment mismatch”) before checking your password. It isn't about your Apple ID or your password: Apple takes only a few new identities, at random. Try again: iLoader X goes on with new ones, and keeps the first one Apple takes.":
         "Apple はパスワードを確認する前に、この iPhone で作成した anisette ID をすべて拒否しました（エラー -29004、「possible environment mismatch」）。Apple ID やパスワードの問題ではありません。Apple が受け付ける新しい ID はごく一部で、無作為です。もう一度お試しください。iLoader X は新しい ID で続け、Apple が最初に受け付けたものを保存します。",
+
+    // MARK: - SideInstaller 2.7.2
+
+    "My apps|Refresh":
+        "更新",
+    "LiveContainer doesn't have %@ any more, or hides or locks it. Load the apps again.":
+        "LiveContainer に %@ がないか、非表示またはロックされています。もう一度アプリを読み込んでください。",
+    "“%@” (%@) will be removed. iLoader X can still refresh an app installed from it with a new provisioning profile, but can't sign the app again without this file.":
+        "「%@」（%@）が削除されます。このファイルからインストールしたアプリは、新しいプロビジョニングプロファイルで引き続き更新できますが、このファイルがないと署名し直すことはできません。",
+    "Refresh every day":
+        "毎日更新する",
+    "In the Shortcuts app, make a new shortcut.":
+        "「ショートカット」アプリで、新規ショートカットを作ります。",
+    "Add “Set VPN”, and have it connect to Loopback.":
+        "「VPNを設定」を追加し、Loopback に接続するようにします。",
+    "Add iLoader X's “Refresh All Apps”, then “Show Notification” with its result.":
+        "iLoader X の「Refresh All Apps」を追加し、続けて「通知を表示」を追加してその結果を使います。",
+    "Under Automation, add “Time of Day”: Daily and Run Immediately. Then pick the shortcut.":
+        "「オートメーション」で「時刻」を追加し、「毎日」と「すぐに実行」を選びます。そのあと、このショートカットを選びます。",
+    "If you're signed in to SideStore with this Apple ID, tap “Use SideStore's certificate” above: iLoader X signs with that one too, and nothing is revoked.":
+        "この Apple ID で SideStore にサインインしている場合は、上の「SideStore の証明書を使う」をタップしてください。iLoader X もその証明書で署名し、何も失効しません。",
+    "it has new entitlements":
+        "新しいエンタイトルメントがあります",
+    "its IPA here is another version":
+        "ここにある IPA は別のバージョンです",
+    "its customization has changed":
+        "カスタマイズの内容が変わりました",
+    "its extensions have profiles of their own":
+        "拡張機能に専用のプロファイルがあります",
+    "Refresh them every day with Shortcuts":
+        "ショートカットで毎日更新する",
+    "%@ has to be signed again this time, and iLoader X doesn't have the IPA it was installed from. Install it again from the Install tab, with that IPA or a newer one. It keeps its data.":
+        "%@ は今回、署名し直す必要がありますが、インストールに使った IPA が iLoader X にありません。「インストール」タブで、その IPA か新しい IPA を使ってもう一度インストールしてください。データはそのまま残ります。",
+    "%@ will get a new provisioning profile from Apple, so its seven days start over. If that isn't enough, it's signed and installed again. It keeps its data.":
+        "%@ は Apple から新しいプロビジョニングプロファイルを受け取り、7日間が数え直されます。それで足りない場合は、署名してインストールし直します。データはそのまま残ります。",
+    "%d apps will get new provisioning profiles from Apple, so their seven days start over. Where that isn't enough, the app is signed and installed again. They keep their data.":
+        "%d 個のアプリが Apple から新しいプロビジョニングプロファイルを受け取り、7日間が数え直されます。それで足りないアプリは、署名してインストールし直します。データはそのまま残ります。",
+    "%d app can be refreshed from this page.":
+        "このページから %d 個のアプリを更新できます。",
+    "%d apps can be refreshed from this page.":
+        "このページから %d 個のアプリを更新できます。",
+    "SideStore didn't send its certificate. If you haven't signed in to SideStore yet, it has none: sign in there with this Apple ID, then try again.":
+        "SideStore から証明書が送られてきませんでした。SideStore にまだサインインしていない場合、SideStore に証明書はありません。この Apple ID で SideStore にサインインしてから、もう一度お試しください。",
+    "This is a build from before a release, so it may be unstable. It's installed over the copy on this iPhone, which keeps its data.":
+        "リリース前のビルドなので、不安定な場合があります。この iPhone にあるコピーに上書きでインストールされ、データは残ります。",
+    "Beta builds":
+        "ベータ版ビルド",
+    "Builds from before a release. They may be unstable.":
+        "リリース前のビルドです。不安定な場合があります。",
+    "Screenshots":
+        "スクリーンショット",
+    "Apple won't issue a second signing certificate for this Apple ID. If you're signed in to SideStore with it, iLoader X can sign with SideStore's certificate too, and nothing is revoked. Otherwise, revoke the one it has: the install then continues, but it can't be undone.":
+        "Apple はこの Apple ID に 2 つ目の署名用証明書を発行しません。この Apple ID で SideStore にサインインしている場合は、iLoader X も SideStore の証明書で署名でき、何も失効しません。サインインしていない場合は、既存の証明書を失効させてください。インストールを続行できますが、この操作は取り消せません。",
+    "Apple kept %d of %d: %@":
+        "Apple が %d/%d 個を残しました：%@",
+    "Saved. %@ gets its app groups once it's signed and installed again.":
+        "保存しました。%@ は、署名してインストールし直すとアプリグループを使えます。",
+    "Remove this device?":
+        "このデバイスを削除しますか？",
+    "Delete this profile?":
+        "このプロファイルを削除しますか？",
+    "Delete all %d profiles?":
+        "%d 個のプロファイルをすべて削除しますか？",
+    "Delete all":
+        "すべて削除",
+    "Profiles made for “%@” stop counting for it. Apple may keep it in the list as disabled, and on a paid team it still takes its place this membership year.":
+        "「%@」用に作られたプロファイルは、このデバイスでは無効になります。Apple がリストに無効として残すことがあり、有料チームでは今のメンバーシップ年度の枠を使ったままになります。",
+    "“%@” goes from Apple's portal. Installed apps keep opening until they expire.":
+        "「%@」は Apple のポータルから消えます。インストール済みのアプリは期限が切れるまで開けます。",
+    "Those made by hand too. Installed apps keep opening until they expire, and Apple makes a new profile at the next install or refresh.":
+        "手動で作成したものも含まれます。インストール済みのアプリは期限が切れるまで開け、次のインストールか更新のときに Apple が新しいプロファイルを作ります。",
+    "Disabled":
+        "無効",
+    "Add capabilities":
+        "機能を追加",
+    "Provisioning profiles":
+        "プロビジョニングプロファイル",
+    "No provisioning profiles yet.":
+        "プロビジョニングプロファイルはまだありません。",
+    "Your team has no app groups yet. Add one under App groups.":
+        "チームにはまだアプリグループがありません。「アプリグループ」で追加してください。",
+    "Saving puts these in place of the ones it has.":
+        "保存すると、今のグループがこれらに置き換わります。",
+    "It has app groups on. Apple tells which only in its profile.":
+        "アプリグループが有効です。どのグループかは、Apple がプロファイルの中でだけ示します。",
+    "Read its app groups":
+        "アプリグループを読み込む",
+    "In LiveContainer":
+        "LiveContainer 内",
+    "LiveContainer's apps couldn't be read: %@":
+        "LiveContainer のアプリを読み込めませんでした：%@",
+    "No apps to list. Hidden and locked apps, and those LiveContainer shares with its copies, aren't shown.":
+        "表示できるアプリがありません。非表示やロック中のアプリ、LiveContainer がコピーと共有しているアプリは表示されません。",
+    "Each opens straight in LiveContainer, with JIT on.":
+        "それぞれ JIT を有効にして、LiveContainer で直接開きます。",
 ]

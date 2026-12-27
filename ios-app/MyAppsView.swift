@@ -4,8 +4,8 @@ import SwiftUI
 /// a device.
 enum MyApps {
     /// The apps iLoader X recorded installing, and, from before it kept a
-    /// record, the ones it can sign again from an IPA it holds that carry the
-    /// team suffix its signing adds.
+    /// record, the ones it holds an IPA for that carry the team suffix its
+    /// signing adds.
     static func select(_ entries: [SideloadedAppStatus], recorded: Set<String>,
                        refreshable: [RefreshJob]) -> [SideloadedAppStatus] {
         let signedHere = Set(refreshable.filter { job in
@@ -181,6 +181,14 @@ struct MyAppsView: View {
                 .foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            if !manager.isRefreshing, manager.hasLoaded, !refreshable.isEmpty {
+                Button(L("Refresh them every day with Shortcuts")) {
+                    engine.showGuide(Guides.refreshDaily(needsLoopback: !engine.opensDirectly))
+                }
+                .font(.footnote.weight(.medium))
+                .tint(Theme.accent)
+                .padding(.top, 4)
+            }
         }
     }
 
@@ -251,6 +259,7 @@ struct MyAppsView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if !refreshable {
+                    // Only with an imported certificate, which signs it again.
                     Text(L("Its IPA is gone. Install it again to refresh it."))
                         .font(.caption2)
                         .foregroundStyle(Theme.muted)
@@ -286,7 +295,7 @@ struct MyAppsView: View {
         default:
             if refreshable {
                 Button { manager.refresh(bundleID: status.id) } label: {
-                    Text(L("Refresh"))
+                    Text(L("My apps|Refresh"))
                 }
                 .buttonStyle(SecondaryButtonStyle(), sound: .tap)
                 .controlSize(.small)

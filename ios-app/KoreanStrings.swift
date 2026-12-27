@@ -314,10 +314,6 @@ let koreanStrings: [String: String] = [
     "Checking the certificate": "인증서 확인 중",
     "SideStore opens and sends back its certificate. iLoader X then signs with it too, so on a free Apple ID neither app has to revoke the other's.":
         "SideStore가 열리고 자신의 인증서를 돌려보냅니다. 그러면 iLoader X도 같은 인증서로 서명하므로, 무료 Apple ID에서도 두 앱이 서로의 인증서를 폐기할 필요가 없습니다.",
-    "Apple won't issue a second signing certificate for this Apple ID. If SideStore made the one it has, iLoader X can sign with that one too, and nothing is revoked. Revoking it lets the install continue as well — but it can't be undone.":
-        "Apple은 이 Apple ID에 서명 인증서를 2개 발급하지 않습니다. 이미 있는 인증서를 SideStore가 만들었다면 iLoader X도 그 인증서로 서명할 수 있으며, 아무것도 폐기되지 않습니다. 그 인증서를 폐기해도 설치를 계속할 수 있지만, 이 작업은 되돌릴 수 없습니다.",
-    "If SideStore made it, tap “Use SideStore's certificate” above: iLoader X signs with that one too, and nothing is revoked.":
-        "SideStore가 만든 인증서라면 위의 “SideStore의 인증서 사용”을 탭하세요. iLoader X도 그 인증서로 서명하며, 아무것도 폐기되지 않습니다.",
     "iLoader X signs with “%@” from now on. Nothing was revoked, so the apps already signed with it keep working.":
         "이제부터 iLoader X는 “%@” 인증서로 서명합니다. 폐기된 것은 없으므로 이 인증서로 이미 서명한 앱은 계속 작동합니다.",
     "iLoader X already signs with “%@”.": "iLoader X는 이미 “%@” 인증서로 서명하고 있습니다.",
@@ -486,10 +482,6 @@ let koreanStrings: [String: String] = [
         "%@ 앱을 내 인증서로 다시 서명해 이 기기에 있는 앱 위에 설치합니다. 데이터는 그대로 유지됩니다.",
     "%d apps will be signed again with your certificate and installed over the copies on this device. They keep their data.":
         "앱 %d개를 내 인증서로 다시 서명해 이 기기에 있는 앱 위에 설치합니다. 데이터는 그대로 유지됩니다.",
-    "%d app can be signed again from an IPA already on this iPhone.":
-        "앱 %d개를 이 iPhone에 이미 있는 IPA로 다시 서명할 수 있습니다.",
-    "%d apps can be signed again from IPAs already on this iPhone.":
-        "앱 %d개를 이 iPhone에 이미 있는 IPA로 다시 서명할 수 있습니다.",
     "Reload": "다시 불러오기",
     "Waiting": "대기 중",
     "In progress": "진행 중",
@@ -2317,4 +2309,99 @@ let koreanStrings: [String: String] = [
         "로그아웃했습니다. 다음 로그인 때 새 신원을 만들며 확인 코드를 요구할 수 있습니다.",
     "Apple refused every anisette identity made on this iPhone (error -29004, “possible environment mismatch”) before checking your password. It isn't about your Apple ID or your password: Apple takes only a few new identities, at random. Try again: iLoader X goes on with new ones, and keeps the first one Apple takes.":
         "Apple이 암호를 확인하기 전에 이 iPhone에서 만든 anisette ID를 모두 거부했습니다(오류 -29004, “possible environment mismatch”). Apple ID나 암호 문제가 아닙니다. Apple은 새 ID 중 일부만 무작위로 받아들입니다. 다시 시도하세요. iLoader X가 새 ID로 계속하고, Apple이 처음 받아들인 것을 보관합니다.",
+
+    // MARK: - SideInstaller 2.7.2
+
+    "My apps|Refresh":
+        "갱신",
+    "LiveContainer doesn't have %@ any more, or hides or locks it. Load the apps again.":
+        "LiveContainer에 %@ 앱이 더 이상 없거나, 가려지거나 잠겨 있습니다. 앱을 다시 불러오세요.",
+    "“%@” (%@) will be removed. iLoader X can still refresh an app installed from it with a new provisioning profile, but can't sign the app again without this file.":
+        "“%@”(%@) 파일이 삭제됩니다. 이 파일로 설치한 앱은 새 프로비저닝 프로파일로 계속 갱신할 수 있지만, 이 파일이 없으면 다시 서명할 수 없습니다.",
+    "Refresh every day":
+        "매일 갱신하기",
+    "In the Shortcuts app, make a new shortcut.":
+        "단축어 앱에서 새로운 단축어를 만드세요.",
+    "Add “Set VPN”, and have it connect to Loopback.":
+        "“VPN 설정”을 추가하고 Loopback에 연결하도록 하세요.",
+    "Add iLoader X's “Refresh All Apps”, then “Show Notification” with its result.":
+        "iLoader X의 “Refresh All Apps”를 추가한 다음, “시스템 알림 보기”를 추가해 그 결과를 쓰세요.",
+    "Under Automation, add “Time of Day”: Daily and Run Immediately. Then pick the shortcut.":
+        "자동화에서 “특정 시간”을 추가하고 매일과 즉시 실행을 선택하세요. 그런 다음 이 단축어를 고르세요.",
+    "If you're signed in to SideStore with this Apple ID, tap “Use SideStore's certificate” above: iLoader X signs with that one too, and nothing is revoked.":
+        "이 Apple ID로 SideStore에 로그인되어 있다면 위의 “SideStore의 인증서 사용”을 탭하세요. iLoader X도 그 인증서로 서명하며, 아무것도 폐기되지 않습니다.",
+    "it has new entitlements":
+        "새 권한이 있습니다",
+    "its IPA here is another version":
+        "여기 있는 IPA가 다른 버전입니다",
+    "its customization has changed":
+        "사용자 지정 설정이 바뀌었습니다",
+    "its extensions have profiles of their own":
+        "확장 프로그램에 자체 프로파일이 있습니다",
+    "Refresh them every day with Shortcuts":
+        "단축어로 매일 갱신하기",
+    "%@ has to be signed again this time, and iLoader X doesn't have the IPA it was installed from. Install it again from the Install tab, with that IPA or a newer one. It keeps its data.":
+        "%@ 앱은 이번에 다시 서명해야 하는데, iLoader X에 설치할 때 쓴 IPA가 없습니다. 설치 탭에서 그 IPA나 더 새로운 IPA로 다시 설치하세요. 데이터는 그대로 유지됩니다.",
+    "%@ will get a new provisioning profile from Apple, so its seven days start over. If that isn't enough, it's signed and installed again. It keeps its data.":
+        "%@ 앱이 Apple에서 새 프로비저닝 프로파일을 받아 7일이 다시 시작됩니다. 그것으로 부족하면 앱을 다시 서명하고 설치합니다. 데이터는 그대로 유지됩니다.",
+    "%d apps will get new provisioning profiles from Apple, so their seven days start over. Where that isn't enough, the app is signed and installed again. They keep their data.":
+        "앱 %d개가 Apple에서 새 프로비저닝 프로파일을 받아 7일이 다시 시작됩니다. 그것으로 부족한 앱은 다시 서명하고 설치합니다. 데이터는 그대로 유지됩니다.",
+    "%d app can be refreshed from this page.":
+        "이 화면에서 앱 %d개를 갱신할 수 있습니다.",
+    "%d apps can be refreshed from this page.":
+        "이 화면에서 앱 %d개를 갱신할 수 있습니다.",
+    "SideStore didn't send its certificate. If you haven't signed in to SideStore yet, it has none: sign in there with this Apple ID, then try again.":
+        "SideStore가 인증서를 보내지 않았습니다. 아직 SideStore에 로그인하지 않았다면 SideStore에는 인증서가 없습니다. 이 Apple ID로 SideStore에 로그인한 다음 다시 시도하세요.",
+    "This is a build from before a release, so it may be unstable. It's installed over the copy on this iPhone, which keeps its data.":
+        "출시 전 빌드라 불안정할 수 있습니다. 이 iPhone에 있는 앱 위에 설치되며 데이터는 유지됩니다.",
+    "Beta builds":
+        "베타 빌드",
+    "Builds from before a release. They may be unstable.":
+        "출시 전 빌드입니다. 불안정할 수 있습니다.",
+    "Screenshots":
+        "스크린샷",
+    "Apple won't issue a second signing certificate for this Apple ID. If you're signed in to SideStore with it, iLoader X can sign with SideStore's certificate too, and nothing is revoked. Otherwise, revoke the one it has: the install then continues, but it can't be undone.":
+        "Apple은 이 Apple ID에 서명 인증서를 2개 발급하지 않습니다. 이 Apple ID로 SideStore에 로그인되어 있다면 iLoader X도 SideStore의 인증서로 서명할 수 있으며, 아무것도 폐기되지 않습니다. 그렇지 않다면 이미 있는 인증서를 폐기하세요. 설치를 계속할 수 있지만, 이 작업은 되돌릴 수 없습니다.",
+    "Apple kept %d of %d: %@":
+        "Apple이 %d/%d개를 남겨 두었습니다: %@",
+    "Saved. %@ gets its app groups once it's signed and installed again.":
+        "저장했습니다. %@ 앱은 다시 서명하고 설치하면 앱 그룹을 갖게 됩니다.",
+    "Remove this device?":
+        "이 기기를 제거할까요?",
+    "Delete this profile?":
+        "이 프로파일을 삭제할까요?",
+    "Delete all %d profiles?":
+        "프로파일 %d개를 모두 삭제할까요?",
+    "Delete all":
+        "모두 삭제",
+    "Profiles made for “%@” stop counting for it. Apple may keep it in the list as disabled, and on a paid team it still takes its place this membership year.":
+        "“%@”용으로 만든 프로파일은 더 이상 이 기기에 유효하지 않습니다. Apple이 목록에 비활성 상태로 남겨 둘 수 있으며, 유료 팀에서는 이번 멤버십 연도 동안 자리를 계속 차지합니다.",
+    "“%@” goes from Apple's portal. Installed apps keep opening until they expire.":
+        "“%@”이(가) Apple 포털에서 사라집니다. 설치된 앱은 만료될 때까지 계속 열립니다.",
+    "Those made by hand too. Installed apps keep opening until they expire, and Apple makes a new profile at the next install or refresh.":
+        "직접 만든 것도 포함됩니다. 설치된 앱은 만료될 때까지 계속 열리며, 다음 설치나 갱신 때 Apple이 새 프로파일을 만듭니다.",
+    "Disabled":
+        "비활성화됨",
+    "Add capabilities":
+        "기능 추가",
+    "Provisioning profiles":
+        "프로비저닝 프로파일",
+    "No provisioning profiles yet.":
+        "아직 프로비저닝 프로파일이 없습니다.",
+    "Your team has no app groups yet. Add one under App groups.":
+        "팀에 아직 앱 그룹이 없습니다. 앱 그룹에서 추가하세요.",
+    "Saving puts these in place of the ones it has.":
+        "저장하면 지금 있는 그룹 대신 이 그룹이 들어갑니다.",
+    "It has app groups on. Apple tells which only in its profile.":
+        "앱 그룹이 켜져 있습니다. 어떤 그룹인지는 Apple이 프로파일에서만 알려 줍니다.",
+    "Read its app groups":
+        "앱 그룹 읽기",
+    "In LiveContainer":
+        "LiveContainer 안",
+    "LiveContainer's apps couldn't be read: %@":
+        "LiveContainer의 앱을 읽지 못했습니다: %@",
+    "No apps to list. Hidden and locked apps, and those LiveContainer shares with its copies, aren't shown.":
+        "표시할 앱이 없습니다. 가려지거나 잠긴 앱과 LiveContainer가 복사본과 공유하는 앱은 표시되지 않습니다.",
+    "Each opens straight in LiveContainer, with JIT on.":
+        "각 앱은 JIT가 켜진 채 LiveContainer에서 바로 열립니다.",
 ]

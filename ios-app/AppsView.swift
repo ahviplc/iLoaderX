@@ -120,6 +120,10 @@ struct SideloadedApp: Identifiable, Equatable {
     let bundleID: String
     let name: String
     let version: String?
+    /// `CFBundleVersion`, the build number.
+    let build: String?
+    /// Tells it from another build with the same bundle ID.
+    let facts: BuildFacts
     /// `TEAMID.bundle.id` from the app's signed entitlements. When missing,
     /// profile matching falls back to the bundle ID.
     let applicationIdentifier: String?
@@ -140,6 +144,8 @@ struct SideloadedApp: Identifiable, Equatable {
         let bundleName = plist["CFBundleName"] as? String
         self.name = display?.isEmpty == false ? display! : (bundleName?.isEmpty == false ? bundleName! : bundleID)
         self.version = plist["CFBundleShortVersionString"] as? String
+        self.build = plist["CFBundleVersion"] as? String
+        self.facts = BuildFacts(plist: plist)
         self.applicationIdentifier = entitlements?["application-identifier"] as? String
     }
 
@@ -159,6 +165,9 @@ struct SideloadedAppStatus: Identifiable, Equatable {
 
     let app: SideloadedApp
     let profiles: [ProvisioningProfile]
+    /// Profiles for the App IDs under the app's, which its extensions have
+    /// when each was given one of its own.
+    var extensionProfiles: [ProvisioningProfile] = []
 
     var id: String { app.bundleID }
 
@@ -252,7 +261,11 @@ enum ProfileMatcher {
             let matched = matchingProfiles(for: app, byAppID: byAppID,
                                            byBundleID: byBundleID, wildcards: wildcards)
             claimed.formUnion(matched.map(\.uuid))
-            return SideloadedAppStatus(app: app, profiles: matched)
+            let ofExtensions = specific.filter { $0.bundleIdentifier.hasPrefix(app.bundleID + ".") }
+            let status = SideloadedAppStatus(app: app, profiles: matched, extensionProfiles: ofExtensions)
+            // Ones left over from an earlier signing stay among the unused.
+            claimed.formUnion(QuickRefresh.extensionProfilesInUse(status).map(\.uuid))
+            return status
         }
 
         // Profiles no app matched (deleted apps, unused wildcards). Shown because
@@ -398,7 +411,7 @@ enum RefreshTarget: Equatable {
 }
 
 /// One app a refresh will act on: what is installed, and the IPA on disk it
-/// will be signed again from.
+/// can be signed again from.
 struct RefreshJob: Identifiable, Equatable {
 
     enum State: Equatable {
@@ -409,9 +422,11 @@ struct RefreshJob: Identifiable, Equatable {
     /// The bundle id as installed — team id and all.
     let bundleID: String
     let name: String
-    let ipa: URL
+    /// Nil when none here is known to be the build that's installed
+    /// (`OwnIPA`): only a new provisioning profile can refresh it then.
+    let ipa: URL?
     /// The bundle ID in that IPA, before signing.
-    let ipaBundleID: String
+    let ipaBundleID: String?
     /// Team ID the app is currently signed under (from its current profile).
     let teamID: String?
     var state: State = .pending
@@ -453,12 +468,18 @@ final class SideloadedAppsManager: ObservableObject {
     @Published private(set) var lastRefreshed: Date?
     @Published var lastError: String?
 
-    /// The apps a refresh can act on: an installed app whose IPA is still in
-    /// Documents. Rebuilt on every load.
-    @Published private(set) var refreshable: [RefreshJob] = []
-    /// Apps on the page with no IPA to sign again from, for the note that says
-    /// why they aren't included.
-    @Published private(set) var unrefreshable = 0
+    /// The listed apps iLoader X installed or has an IPA for. Rebuilt on
+    /// every load.
+    @Published private var refreshCandidates: [RefreshJob] = []
+    /// The apps a refresh can act on. A new provisioning profile needs no IPA;
+    /// an imported certificate has none to fetch, so it always signs the IPA
+    /// again.
+    var refreshable: [RefreshJob] {
+        engine.signsWithImportedCertificate ? refreshCandidates.filter { $0.ipa != nil } : refreshCandidates
+    }
+    /// How many apps on the page can't be refreshed, for the note that says why
+    /// they aren't included.
+    var unrefreshable: Int { max(0, entries.count - refreshable.count) }
     /// The run in progress, or the last one's results until another starts.
     @Published private(set) var jobs: [RefreshJob] = []
     @Published private(set) var isRefreshing = false {
@@ -579,7 +600,11 @@ final class SideloadedAppsManager: ObservableObject {
         unmatched = matched.unmatched
         // What SideInstaller installed and is gone is forgotten.
         let onDevice = Set(inventory.apps.compactMap { $0["CFBundleIdentifier"] as? String })
-        if !onDevice.isEmpty { InstalledAppsLedger.keep(onDevice) }
+        if !onDevice.isEmpty {
+            InstalledAppsLedger.keep(onDevice)
+            SourceReleaseLedger.keep(onDevice)
+            InstalledBuildLedger.keep(onDevice)
+        }
         // What each one's profile says now, for Tools › Devices' days left.
         InstalledAppsLedger.sync(Dictionary(matched.entries.map {
             ($0.app.bundleID, (name: $0.app.name, expires: $0.current?.expirationDate))
@@ -594,7 +619,7 @@ final class SideloadedAppsManager: ObservableObject {
 
     // MARK: - Refresh all
 
-    /// Re-signs and reinstalls every refreshable app, one at a time (they share
+    /// Refreshes every refreshable app, one at a time (they share
     /// one device link and signing queue, and Apple's API is rate-limited).
     func refreshAll() {
         refresh(refreshable)
@@ -617,7 +642,7 @@ final class SideloadedAppsManager: ObservableObject {
 
     /// The listed apps SideInstaller installed, for the My apps tab.
     var mine: [SideloadedAppStatus] {
-        MyApps.select(entries, recorded: recorded, refreshable: refreshable)
+        MyApps.select(entries, recorded: recorded, refreshable: refreshCandidates)
     }
 
     /// The refresh jobs for `mine`.
@@ -626,7 +651,7 @@ final class SideloadedAppsManager: ObservableObject {
         return refreshable.filter { ids.contains($0.bundleID) }
     }
 
-    /// The job that refreshes `bundleID`, when there's an IPA to refresh it from.
+    /// The job that refreshes `bundleID`, when it can be refreshed.
     func job(for bundleID: String) -> RefreshJob? {
         refreshable.first { $0.bundleID == bundleID }
     }
@@ -675,11 +700,21 @@ final class SideloadedAppsManager: ObservableObject {
         load(quiet: true)
     }
 
-    /// Refreshes `selected` in the background, as the page lists them. A run
-    /// that can't start says why in a popup when `showsFailure` is set.
+    /// `jobs` with the one for `own`, the bundle ID of the app running them,
+    /// moved to the end. When iLoader X signs and installs its own copy
+    /// again, iOS ends this process as it replaces the app (#194), and the
+    /// jobs after it would never run.
+    nonisolated static func ownCopyLast(_ jobs: [RefreshJob], own: String?) -> [RefreshJob] {
+        guard let own else { return jobs }
+        return jobs.filter { $0.bundleID != own } + jobs.filter { $0.bundleID == own }
+    }
+
+    /// Refreshes `selected` in the background, as the page lists them, with
+    /// iLoader X's own copy last (`ownCopyLast`). A run that can't start
+    /// says why in a popup when `showsFailure` is set.
     @discardableResult
     private func startRefresh(_ selected: [RefreshJob], showsFailure: Bool) -> Task<RefreshOutcome, Never> {
-        jobs = selected
+        jobs = Self.ownCopyLast(selected, own: Bundle.main.bundleIdentifier)
         isRefreshing = true
         lastError = nil
         refreshSummary = nil
@@ -729,10 +764,14 @@ final class SideloadedAppsManager: ObservableObject {
                 // Quick refresh first: the apps it renews are done; the others
                 // are signed again below, and the answer says why. An imported
                 // certificate has the one profile: every app is signed again.
+                // An app with no IPA here has nothing else, with it off too.
                 var whyAgain: [String: String] = [:]
-                if certificate == nil, QuickRefresh.isOn, !Task.isCancelled {
-                    let (quick, why) = await quickRefresh()
+                var whyNot: [String: String] = [:]
+                let quickJobs = jobs.filter { QuickRefresh.isOn || $0.ipa == nil }
+                if certificate == nil, !quickJobs.isEmpty, !Task.isCancelled {
+                    let (quick, why, errors) = await quickRefresh(quickJobs)
                     whyAgain = why
+                    whyNot = errors
                     for index in jobs.indices where quick.contains(jobs[index].bundleID) {
                         jobs[index].state = .done
                         refreshed += 1
@@ -762,11 +801,17 @@ final class SideloadedAppsManager: ObservableObject {
                     jobs[index].state = .working
                     refreshStatus = L("Refreshing %@", job.name)
                     do {
+                        // The quick refresh was all there is for an app with
+                        // no IPA here: what stopped it, or that it has to be
+                        // signed again.
+                        guard let ipa = job.ipa else {
+                            throw EngineError.message(whyNot[job.bundleID] ?? Self.needsItsIPA(job.name))
+                        }
                         let signedAs: String? = switch place {
                         case .beside(let new): new
                         case .over, .old: job.bundleID
                         }
-                        let installed = try await engine.refreshInstalledApp(named: job.name, ipaPath: job.ipa.path,
+                        let installed = try await engine.refreshInstalledApp(named: job.name, ipaPath: ipa.path,
                                                                              as: signedAs)
                         jobs[index].state = .done
                         if let installed, installed != job.bundleID {
@@ -775,6 +820,9 @@ final class SideloadedAppsManager: ObservableObject {
                             onDevice.append(.init(bundleID: installed,
                                                   team: certificate?.profile.teamID ?? engine.signingTeamID))
                             oldCopies.append(job.name)
+                        } else if recorded.contains(job.bundleID) {
+                            // Signed from its IPA now, with today's customization.
+                            InstalledAppsLedger.record(job.bundleID)
                         }
                         refreshed += 1
                         if let why = whyAgain[job.bundleID] { again.append((job.name, why)) }
@@ -818,8 +866,10 @@ final class SideloadedAppsManager: ObservableObject {
     /// `appleTeam` stands in for the Apple ID's team before it's signed in.
     private func target(of job: RefreshJob, with certificate: SigningIdentityInfo?,
                         among installed: [RefreshTarget.Copy], appleTeam: String? = nil) -> RefreshTarget {
-        .of(copy(of: job.bundleID, team: job.teamID), ipaBundleID: job.ipaBundleID, with: certificate,
-            appleTeam: engine.signingTeamID ?? appleTeam, among: installed)
+        // With no IPA there's no signing it again anywhere else.
+        guard let ipaBundleID = job.ipaBundleID else { return .over }
+        return .of(copy(of: job.bundleID, team: job.teamID), ipaBundleID: ipaBundleID, with: certificate,
+                   appleTeam: engine.signingTeamID ?? appleTeam, among: installed)
     }
 
     /// Which old copies there are to delete, as siboot X says it: "Delete the
@@ -834,36 +884,69 @@ final class SideloadedAppsManager: ObservableObject {
         }
     }
 
+    /// What an app with no IPA here is told when a new profile can't do.
+    private static func needsItsIPA(_ name: String) -> String {
+        L("%@ has to be signed again this time, and iLoader X doesn't have the IPA it was installed from. Install it again from the Install tab, with that IPA or a newer one. It keeps its data.", name)
+    }
+
+    /// The version an IPA installs as, and when its Customize choices were saved.
+    private nonisolated static func quickFacts(of ipa: URL) -> (version: String?, customized: Date?) {
+        let store = IPACustomizationStore.forInstall(of: ipa)
+        return (IPALibrary.appInfo(at: ipa).map { store.effectiveInfo(of: $0, ipa: ipa) }?.version, store.saved(for: ipa))
+    }
+
     /// Quick refresh's run over `jobs`: each app that can be renewed with a
-    /// new profile alone gets it. Returns the bundle IDs renewed, and why each
-    /// other one is signed again (by bundle ID, in Rust's short words). Never
-    /// throws: what fails is signed again, as before.
-    private func quickRefresh() async -> (done: Set<String>, why: [String: String]) {
+    /// new profile alone gets it. Returns the bundle IDs renewed, why each
+    /// other one is signed again (by bundle ID, in Rust's short words), and
+    /// what went wrong for those where something did. Never throws: what fails
+    /// is signed again, as before.
+    private func quickRefresh(_ jobs: [RefreshJob]) async
+        -> (done: Set<String>, why: [String: String], errors: [String: String]) {
         var asks: [Engine.QuickAsk] = []
         var why: [String: String] = [:]
+        var errors: [String: String] = [:]
+        let ipas = jobs.compactMap(\.ipa)
+        let ofIPA = await Task.detached(priority: .userInitiated) {
+            Dictionary(ipas.map { ($0, Self.quickFacts(of: $0)) },
+                       uniquingKeysWith: { first, _ in first })
+        }.value
+        let installDates = InstalledAppsLedger.installDates(device: InstalledAppsLedger.currentDevice)
         for job in jobs {
             // Another team's app is left to the loop, which installs it anew; Madeira
             // renews its own signing and is handed its sign-in on a full one.
             if let team = engine.signingTeamID, let installed = job.teamID, installed != team { continue }
-            if Engine.isMadeiraIPA(job.ipa.path) { continue }
-            guard let current = entries.first(where: { $0.app.bundleID == job.bundleID })?.current,
-                  !current.raw.isEmpty else {
+            if let ipa = job.ipa, Engine.isMadeiraIPA(ipa.path) { continue }
+            guard let status = entries.first(where: { $0.app.bundleID == job.bundleID }),
+                  let current = status.current, !current.raw.isEmpty else {
                 why[job.bundleID] = "its new profile could not be installed"
+                continue
+            }
+            let ipa = job.ipa.flatMap { ofIPA[$0] }
+            // Refreshed with a profile, the install date stays the install's.
+            let recustomized = ipa?.customized.map { saved in
+                installDates[job.bundleID].map { saved > $0 } ?? false
+            } ?? false
+            if let reason = QuickRefresh.signsAgain(status, ipaVersion: ipa?.version, recustomized: recustomized) {
+                why[job.bundleID] = reason
+                engine.log("Quick refresh: \(job.bundleID) is signed again: \(reason)")
                 continue
             }
             let wanted = QuickRefresh.wanted(by: appEntitlements[job.bundleID] ?? [:])
             asks.append(.init(bundle_id: job.bundleID, groups: wanted.groups, caps: wanted.caps,
-                              old_profile: current.raw.base64EncodedString()))
+                              old_profile: current.raw.base64EncodedString(), name: job.name,
+                              udid: engine.deviceUDID ?? "", profile_only: job.ipa == nil))
         }
-        guard !asks.isEmpty else { return ([], why) }
+        guard !asks.isEmpty else { return ([], why, errors) }
         refreshStatus = L("Renewing profiles")
         engine.log("Quick refresh: asking Apple for \(asks.count) new profile(s).")
         let got: [Engine.QuickGot]
         do {
             got = try await engine.quickProfiles(asks)
         } catch {
-            engine.log("Quick refresh: \(Self.text(for: error)); signing every app again.")
-            return ([], why)
+            let message = Self.text(for: error)
+            engine.log("Quick refresh: \(message); signing every app again.")
+            for ask in asks { errors[ask.bundle_id] = message }
+            return ([], why, errors)
         }
         var ready: [(id: String, profile: Data)] = []
         for g in got {
@@ -874,13 +957,14 @@ final class SideloadedAppsManager: ObservableObject {
                 engine.log("Quick refresh: \(g.bundle_id) is signed again: \(g.why)")
             }
         }
-        guard !ready.isEmpty else { return ([], why) }
+        guard !ready.isEmpty else { return ([], why, errors) }
         var done: Set<String> = []
         do {
             let results = try await engine.installQuickProfiles(ready.map(\.profile))
             for (item, failure) in zip(ready, results) {
                 if let failure {
                     why[item.id] = "its new profile could not be installed"
+                    errors[item.id] = failure
                     engine.log("Quick refresh: \(item.id)'s profile wasn't installed (\(failure)); signing it again.")
                 } else {
                     done.insert(item.id)
@@ -888,10 +972,14 @@ final class SideloadedAppsManager: ObservableObject {
                 }
             }
         } catch {
-            engine.log("Quick refresh: the profiles weren't installed (\(Self.text(for: error))); signing the apps again.")
-            for item in ready { why[item.id] = "its new profile could not be installed" }
+            let message = Self.text(for: error)
+            engine.log("Quick refresh: the profiles weren't installed (\(message)); signing the apps again.")
+            for item in ready {
+                why[item.id] = "its new profile could not be installed"
+                errors[item.id] = message
+            }
         }
-        return (done, why)
+        return (done, why, errors)
     }
 
     // MARK: - Shortcuts
@@ -963,7 +1051,8 @@ final class SideloadedAppsManager: ObservableObject {
             return false
         }.map(\.name)
         let count = jobs.count, name = jobs.first?.name ?? ""
-        let question = Self.refreshQuestion(count: count, name: name, withCertificate: certificate != nil)
+        let question = Self.refreshQuestion(count: count, name: name, withCertificate: certificate != nil,
+                                            profilesOnly: QuickRefresh.isOn || jobs.allSatisfy { $0.ipa == nil })
         guard !anew.isEmpty else { return question }
         let warning = L("Signed by another team, so installed as a new copy without its data, beside the old one: %@.",
                         anew.joined(separator: ", "))
@@ -984,49 +1073,54 @@ final class SideloadedAppsManager: ObservableObject {
         (error as? LocalizedError)?.errorDescription ?? String(describing: error)
     }
 
-    /// Finds which listed apps have a matching IPA in Documents. The IPAs are
-    /// read off the main thread.
+    /// Finds which listed apps can be refreshed, and the IPA in Documents each
+    /// came from. The IPAs are read off the main thread.
     private func rebuildRefreshable() async {
+        let builds = InstalledBuildLedger.all()
         let installed = entries.map {
             InstalledRef(bundleID: $0.app.bundleID, name: $0.app.name,
-                         teamID: $0.current?.teamIdentifier)
+                         teamID: $0.current?.teamIdentifier, facts: $0.app.facts,
+                         isRecorded: recorded.contains($0.app.bundleID), build: builds[$0.app.bundleID])
         }
         let certificates = SigningIdentityStore.shared.certificates.map(\.info)
         let matched = await Task.detached(priority: .userInitiated) {
             SideloadedAppsManager.pair(installed, with: IPALibrary.installable(), certificates: certificates)
         }.value
-        refreshable = matched
-        unrefreshable = max(0, entries.count - matched.count)
-        engine.log("Sideloaded apps: \(matched.count) of \(entries.count) can be refreshed from an IPA on disk.")
+        refreshCandidates = matched
+        let withoutIPA = matched.filter { $0.ipa == nil }.map(\.name)
+        engine.log("Sideloaded apps: \(matched.count - withoutIPA.count) of \(entries.count) can be signed again from an IPA on disk."
+                   + (withoutIPA.isEmpty ? "" : " Refreshed with a new profile only, as no IPA here is known to be the one installed: \(withoutIPA.joined(separator: ", "))."))
     }
 
     /// A page entry cut down to what the matching needs, so that work can be
     /// handed off the main actor.
-    private struct InstalledRef: Sendable {
+    struct InstalledRef: Sendable {
         let bundleID: String
         let name: String
         let teamID: String?
+        let facts: BuildFacts
+        /// iLoader X recorded installing it (`InstalledAppsLedger`).
+        let isRecorded: Bool
+        /// Which build it installed, when it noted that.
+        let build: InstalledBuild?
     }
 
-    /// One job per installed app that an IPA on disk would reinstall, in the
-    /// page's own order.
-    private nonisolated static func pair(
+    /// One job per installed app that iLoader X installed or that has the
+    /// bundle ID of an IPA on disk, in the page's own order. The job only gets
+    /// an IPA that is known to be that app's: a fork and the original share
+    /// their bundle ID.
+    nonisolated static func pair(
         _ installed: [InstalledRef],
         with library: [(entry: IPALibrary.Entry, info: IPALibrary.AppInfo)],
         certificates: [SigningIdentityInfo]
     ) -> [RefreshJob] {
         installed.compactMap { app in
-            guard let match = library.first(where: { ipa in
-                ProfileMatcher.installed(app.bundleID, isBuiltFrom: ipa.info.bundleID,
-                                         teamID: app.teamID)
-                    // Under an App ID such as `com.example.*`.
-                    || certificates.contains {
-                        ProfileMatcher.installed(app.bundleID, team: app.teamID,
-                                                 from: ipa.info.bundleID, by: $0)
-                    }
-            }) else { return nil }
+            let candidates = OwnIPA.candidates(for: app.bundleID, teamID: app.teamID, in: library,
+                                               certificates: certificates)
+            guard app.isRecorded || !candidates.isEmpty else { return nil }
+            let own = OwnIPA.pick(for: app.facts, installedAs: app.build, from: candidates)
             return RefreshJob(bundleID: app.bundleID, name: app.name,
-                              ipa: match.entry.url, ipaBundleID: match.info.bundleID,
+                              ipa: own?.url, ipaBundleID: own?.bundleID,
                               teamID: app.teamID)
         }
     }
@@ -1037,12 +1131,22 @@ extension SideloadedAppsManager {
     /// being `name`. An imported certificate signs in the Apple ID's place and
     /// its apps last as long as its profile does, so with one the question
     /// names the certificate and promises no seven days.
-    nonisolated static func refreshQuestion(count: Int, name: String, withCertificate: Bool) -> String {
+    ///
+    /// With `profilesOnly`, Settings › Refresh › Quick refresh, an app is signed again only where a new profile can't do.
+    nonisolated static func refreshQuestion(count: Int, name: String, withCertificate: Bool,
+                                            profilesOnly: Bool) -> String {
         if withCertificate {
             return count == 1
                 ? L("%@ will be signed again with your certificate and installed over the copy on this device. It keeps its data.",
                     name)
                 : L("%d apps will be signed again with your certificate and installed over the copies on this device. They keep their data.",
+                    count)
+        }
+        if profilesOnly {
+            return count == 1
+                ? L("%@ will get a new provisioning profile from Apple, so its seven days start over. If that isn't enough, it's signed and installed again. It keeps its data.",
+                    name)
+                : L("%d apps will get new provisioning profiles from Apple, so their seven days start over. Where that isn't enough, the app is signed and installed again. They keep their data.",
                     count)
         }
         return count == 1
@@ -1154,9 +1258,9 @@ struct AppsView: View {
                         .tint(Theme.accent)
                 }
                 Text(manager.refreshable.count == 1
-                     ? L("%d app can be signed again from an IPA already on this iPhone.",
+                     ? L("%d app can be refreshed from this page.",
                          manager.refreshable.count)
-                     : L("%d apps can be signed again from IPAs already on this iPhone.",
+                     : L("%d apps can be refreshed from this page.",
                          manager.refreshable.count))
                     .font(.caption)
                     .foregroundStyle(Theme.muted)
@@ -1283,8 +1387,8 @@ struct AppsView: View {
         }
     }
 
-    /// Note explaining that apps without an IPA in iLoader X can't be
-    /// refreshed.
+    /// Note explaining that apps iLoader X didn't install and has no IPA
+    /// for can't be refreshed.
     @ViewBuilder
     private var refreshNote: some View {
         if manager.hasLoaded && manager.unrefreshable > 0 && !manager.entries.isEmpty {

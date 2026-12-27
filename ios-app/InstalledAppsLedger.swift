@@ -25,7 +25,7 @@ enum InstalledAppsLedger {
     /// The iPhone in use: nil for this one.
     static var currentDevice: String? { DeviceTargets.shared.currentUDID }
 
-    private static func scoped(_ key: String, _ device: String?) -> String {
+    static func scoped(_ key: String, _ device: String?) -> String {
         device.map { "\(key).\($0)" } ?? key
     }
 
@@ -140,6 +140,6 @@ enum InstalledAppsLedger {
 
     /// Everything noted for `device`, gone with it from Tools › Devices.
     static func forget(device: String, defaults: UserDefaults = .standard) {
-        for k in [key, expiriesKey, namesKey] { defaults.removeObject(forKey: scoped(k, device)) }
+        for k in [key, expiriesKey, namesKey, InstalledBuildLedger.key, SourceReleaseLedger.installedKey] { defaults.removeObject(forKey: scoped(k, device)) }
     }
 }

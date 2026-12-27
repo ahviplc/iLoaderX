@@ -317,10 +317,6 @@ let vietnameseStrings: [String: String] = [
     "Checking the certificate": "Đang kiểm tra chứng chỉ",
     "SideStore opens and sends back its certificate. iLoader X then signs with it too, so on a free Apple ID neither app has to revoke the other's.":
         "SideStore sẽ mở ra và gửi lại chứng chỉ của nó. Sau đó iLoader X cũng ký bằng chứng chỉ này, nên với Apple ID miễn phí, không ứng dụng nào phải thu hồi chứng chỉ của ứng dụng kia.",
-    "Apple won't issue a second signing certificate for this Apple ID. If SideStore made the one it has, iLoader X can sign with that one too, and nothing is revoked. Revoking it lets the install continue as well — but it can't be undone.":
-        "Apple sẽ không cấp chứng chỉ ký thứ hai cho Apple ID này. Nếu chứng chỉ sẵn có do SideStore tạo, iLoader X cũng có thể ký bằng nó mà không thu hồi gì cả. Thu hồi nó cũng giúp quá trình cài đặt tiếp tục — nhưng không thể hoàn tác.",
-    "If SideStore made it, tap “Use SideStore's certificate” above: iLoader X signs with that one too, and nothing is revoked.":
-        "Nếu chứng chỉ đó do SideStore tạo, hãy chạm “Dùng chứng chỉ của SideStore” ở trên: iLoader X cũng ký bằng chứng chỉ đó, và không có gì bị thu hồi.",
     "iLoader X signs with “%@” from now on. Nothing was revoked, so the apps already signed with it keep working.":
         "Từ giờ iLoader X ký bằng “%@”. Không có gì bị thu hồi, nên các ứng dụng đã được ký bằng chứng chỉ này vẫn hoạt động.",
     "iLoader X already signs with “%@”.": "iLoader X đã ký bằng “%@” rồi.",
@@ -499,10 +495,6 @@ let vietnameseStrings: [String: String] = [
         "%@ sẽ được ký lại bằng chứng chỉ của bạn và cài đè lên bản đang có trên thiết bị này. Ứng dụng giữ nguyên dữ liệu.",
     "%d apps will be signed again with your certificate and installed over the copies on this device. They keep their data.":
         "%d ứng dụng sẽ được ký lại bằng chứng chỉ của bạn và cài đè lên các bản đang có trên thiết bị này. Chúng giữ nguyên dữ liệu.",
-    "%d app can be signed again from an IPA already on this iPhone.":
-        "%d ứng dụng có thể được ký lại từ một tệp IPA đã có trên iPhone này.",
-    "%d apps can be signed again from IPAs already on this iPhone.":
-        "%d ứng dụng có thể được ký lại từ các tệp IPA đã có trên iPhone này.",
     "Reload": "Tải lại",
     "Waiting": "Đang chờ",
     "In progress": "Đang chạy",
@@ -2361,4 +2353,99 @@ let vietnameseStrings: [String: String] = [
         "Đã đăng xuất. Lần đăng nhập tới sẽ tạo danh tính mới và có thể yêu cầu mã xác minh.",
     "Apple refused every anisette identity made on this iPhone (error -29004, “possible environment mismatch”) before checking your password. It isn't about your Apple ID or your password: Apple takes only a few new identities, at random. Try again: iLoader X goes on with new ones, and keeps the first one Apple takes.":
         "Apple đã từ chối mọi danh tính anisette được tạo trên iPhone này (lỗi -29004, “possible environment mismatch”) trước khi kiểm tra mật khẩu của bạn. Vấn đề không nằm ở Apple ID hay mật khẩu của bạn: Apple chỉ chấp nhận một số ít danh tính mới, một cách ngẫu nhiên. Hãy thử lại: iLoader X tiếp tục với danh tính mới và giữ lại danh tính đầu tiên được Apple chấp nhận.",
+
+    // MARK: - SideInstaller 2.7.2
+
+    "My apps|Refresh":
+        "Gia hạn",
+    "LiveContainer doesn't have %@ any more, or hides or locks it. Load the apps again.":
+        "LiveContainer không còn %@, hoặc đã ẩn hay khóa nó. Hãy tải lại danh sách ứng dụng.",
+    "“%@” (%@) will be removed. iLoader X can still refresh an app installed from it with a new provisioning profile, but can't sign the app again without this file.":
+        "“%@” (%@) sẽ bị xóa. iLoader X vẫn có thể gia hạn ứng dụng được cài từ tệp này bằng hồ sơ cấp phép mới, nhưng không thể ký lại ứng dụng nếu thiếu tệp này.",
+    "Refresh every day":
+        "Gia hạn hàng ngày",
+    "In the Shortcuts app, make a new shortcut.":
+        "Trong ứng dụng Phím tắt, tạo một phím tắt mới.",
+    "Add “Set VPN”, and have it connect to Loopback.":
+        "Thêm “Đặt VPN” và cho nó kết nối với Loopback.",
+    "Add iLoader X's “Refresh All Apps”, then “Show Notification” with its result.":
+        "Thêm “Refresh All Apps” của iLoader X, rồi thêm “Hiển thị thông báo” với kết quả của nó.",
+    "Under Automation, add “Time of Day”: Daily and Run Immediately. Then pick the shortcut.":
+        "Trong Tự động hóa, thêm “Thời gian trong ngày”: Hàng ngày và Chạy ngay lập tức. Sau đó chọn phím tắt.",
+    "If you're signed in to SideStore with this Apple ID, tap “Use SideStore's certificate” above: iLoader X signs with that one too, and nothing is revoked.":
+        "Nếu bạn đã đăng nhập SideStore bằng Apple ID này, hãy chạm “Dùng chứng chỉ của SideStore” ở trên: iLoader X cũng ký bằng chứng chỉ đó, và không có gì bị thu hồi.",
+    "it has new entitlements":
+        "nó có quyền mới",
+    "its IPA here is another version":
+        "IPA của nó ở đây là phiên bản khác",
+    "its customization has changed":
+        "tùy chỉnh của nó đã thay đổi",
+    "its extensions have profiles of their own":
+        "các tiện ích mở rộng của nó có hồ sơ riêng",
+    "Refresh them every day with Shortcuts":
+        "Gia hạn hàng ngày bằng Phím tắt",
+    "%@ has to be signed again this time, and iLoader X doesn't have the IPA it was installed from. Install it again from the Install tab, with that IPA or a newer one. It keeps its data.":
+        "Lần này %@ phải được ký lại, nhưng iLoader X không có tệp IPA đã dùng để cài ứng dụng. Hãy cài lại từ tab Cài ứng dụng, bằng tệp IPA đó hoặc một tệp mới hơn. Ứng dụng giữ nguyên dữ liệu.",
+    "%@ will get a new provisioning profile from Apple, so its seven days start over. If that isn't enough, it's signed and installed again. It keeps its data.":
+        "%@ sẽ nhận một hồ sơ cấp phép mới từ Apple, và bảy ngày bắt đầu lại. Nếu chưa đủ, ứng dụng sẽ được ký và cài đặt lại. Ứng dụng giữ nguyên dữ liệu.",
+    "%d apps will get new provisioning profiles from Apple, so their seven days start over. Where that isn't enough, the app is signed and installed again. They keep their data.":
+        "%d ứng dụng sẽ nhận hồ sơ cấp phép mới từ Apple, và bảy ngày bắt đầu lại. Ứng dụng nào chưa đủ sẽ được ký và cài đặt lại. Chúng giữ nguyên dữ liệu.",
+    "%d app can be refreshed from this page.":
+        "%d ứng dụng có thể được gia hạn từ trang này.",
+    "%d apps can be refreshed from this page.":
+        "%d ứng dụng có thể được gia hạn từ trang này.",
+    "SideStore didn't send its certificate. If you haven't signed in to SideStore yet, it has none: sign in there with this Apple ID, then try again.":
+        "SideStore không gửi chứng chỉ của nó. Nếu bạn chưa đăng nhập SideStore thì nó chưa có chứng chỉ nào: hãy đăng nhập tại đó bằng Apple ID này, rồi thử lại.",
+    "This is a build from before a release, so it may be unstable. It's installed over the copy on this iPhone, which keeps its data.":
+        "Đây là bản dựng trước khi phát hành nên có thể không ổn định. Nó được cài đè lên bản trên iPhone này và giữ nguyên dữ liệu.",
+    "Beta builds":
+        "Bản dựng beta",
+    "Builds from before a release. They may be unstable.":
+        "Bản dựng trước khi phát hành. Có thể không ổn định.",
+    "Screenshots":
+        "Ảnh chụp màn hình",
+    "Apple won't issue a second signing certificate for this Apple ID. If you're signed in to SideStore with it, iLoader X can sign with SideStore's certificate too, and nothing is revoked. Otherwise, revoke the one it has: the install then continues, but it can't be undone.":
+        "Apple sẽ không cấp chứng chỉ ký thứ hai cho Apple ID này. Nếu bạn đã đăng nhập SideStore bằng Apple ID này, iLoader X cũng có thể ký bằng chứng chỉ của SideStore mà không thu hồi gì cả. Nếu chưa, hãy thu hồi chứng chỉ sẵn có: quá trình cài đặt sẽ tiếp tục, nhưng không thể hoàn tác.",
+    "Apple kept %d of %d: %@":
+        "Apple giữ lại %d trên %d: %@",
+    "Saved. %@ gets its app groups once it's signed and installed again.":
+        "Đã lưu. %@ sẽ có các nhóm ứng dụng khi được ký và cài đặt lại.",
+    "Remove this device?":
+        "Gỡ thiết bị này?",
+    "Delete this profile?":
+        "Xóa hồ sơ này?",
+    "Delete all %d profiles?":
+        "Xóa cả %d hồ sơ?",
+    "Delete all":
+        "Xóa tất cả",
+    "Profiles made for “%@” stop counting for it. Apple may keep it in the list as disabled, and on a paid team it still takes its place this membership year.":
+        "Các hồ sơ tạo cho “%@” không còn hiệu lực với nó. Apple có thể vẫn giữ nó trong danh sách ở trạng thái đã tắt, và với nhóm trả phí, nó vẫn chiếm chỗ trong năm thành viên này.",
+    "“%@” goes from Apple's portal. Installed apps keep opening until they expire.":
+        "“%@” sẽ biến mất khỏi cổng của Apple. Ứng dụng đã cài vẫn mở được cho đến khi hết hạn.",
+    "Those made by hand too. Installed apps keep opening until they expire, and Apple makes a new profile at the next install or refresh.":
+        "Kể cả những hồ sơ tạo thủ công. Ứng dụng đã cài vẫn mở được cho đến khi hết hạn, và Apple sẽ tạo hồ sơ mới ở lần cài đặt hoặc gia hạn tiếp theo.",
+    "Disabled":
+        "Đã tắt",
+    "Add capabilities":
+        "Thêm khả năng",
+    "Provisioning profiles":
+        "Hồ sơ cấp phép",
+    "No provisioning profiles yet.":
+        "Chưa có hồ sơ cấp phép nào.",
+    "Your team has no app groups yet. Add one under App groups.":
+        "Nhóm của bạn chưa có nhóm ứng dụng nào. Hãy thêm trong Nhóm ứng dụng.",
+    "Saving puts these in place of the ones it has.":
+        "Khi lưu, các nhóm này thay cho những nhóm nó đang có.",
+    "It has app groups on. Apple tells which only in its profile.":
+        "App ID này đã bật nhóm ứng dụng. Apple chỉ cho biết là nhóm nào trong hồ sơ của nó.",
+    "Read its app groups":
+        "Đọc các nhóm ứng dụng của nó",
+    "In LiveContainer":
+        "Trong LiveContainer",
+    "LiveContainer's apps couldn't be read: %@":
+        "Không đọc được các ứng dụng của LiveContainer: %@",
+    "No apps to list. Hidden and locked apps, and those LiveContainer shares with its copies, aren't shown.":
+        "Không có ứng dụng nào để hiển thị. Ứng dụng bị ẩn hoặc khóa, và ứng dụng LiveContainer chia sẻ với các bản sao của nó, không xuất hiện.",
+    "Each opens straight in LiveContainer, with JIT on.":
+        "Mỗi ứng dụng mở thẳng trong LiveContainer, với JIT đã bật.",
 ]

@@ -2635,3 +2635,131 @@ next sign-in would wait for the old one. `SignInTitle` reads the identity once a
 the turn's holder keeps the screen on (`ScreenAwake`, counted, since Side by Side holds it as well).
 
 The passwords made to check a new identity are the ones its first request uses, one run of the daemon less each.
+
+## Refresh all: SideInstaller's own copy goes last (2026-12-26, #268)
+
+A daily automation running the Refresh All Apps shortcut on 2.7.1 ended every time with
+"SideInstaller unexpectedly quit", though the refresh had worked. `startRefresh` ran the jobs in
+the page's order and treated SideInstaller's own copy like any app. A full refresh of it installs
+over the running app, and iOS ends the process as it replaces the app (what `Engine.install`
+already notes for #194), so the shortcut never gets its result, and any job after it never runs.
+
+- `SideloadedAppsManager.ownCopyLast` moves the job whose bundle ID is `Bundle.main`'s to the end.
+  It's in `startRefresh`, so the page, My apps and both shortcuts get it.
+- With a profile-only refresh (the default from 2.7.2) the app isn't replaced, so this matters
+  only when the full refresh is needed: a newer IPA, another certificate, an imported one.
+- Not done: answering Shortcuts before the app replaces itself. The result would have to be given
+  before the last job has run. In that case the shortcut still reports that the app quit.
+- Not seen on a device. The reporter's SideInstaller was last in the list already, so no app of
+  theirs was skipped.
+- The reporter then turned on profile-only refresh in 2.7.1: SideInstaller stayed open and 3 of 3
+  apps were refreshed (LiveContainer signed again, the other two by profile), yet the shortcut
+  still ended with "unknown error". So the app closing is one cause and not the only one. Not
+  established: whether the action runs out of the time iOS gives one in the background. The
+  refresh actions run there, kept alive by the silent audio, while the install actions open the
+  app (`openAppWhenRun`). The iOS 27 SDK has `IntentCancellationReason.timeout` and
+  `LongRunningIntent.performBackgroundTask`, which nothing here uses.
+
+## A refresh signs only the app's own IPA, or none (2026-12-26)
+
+A user refreshed a LiveContainer fork and got LiveContainer back. With the IPAs deleted, the
+refresh was refused; with the fork's IPA kept, it worked. Two faults:
+
+- `pair` matched an installed app to an IPA by bundle ID alone, newest first, and `installable()`
+  kept one IPA per bundle ID. The fork has the original's bundle ID, so a LiveContainer downloaded
+  later was taken for it. A higher version in that IPA even forced the full refresh, as an update.
+  In 2.7.1 LiveContainer was signed again whatever the setting (`alwaysReinstalled`).
+- A job needed an IPA, though a profile-only refresh uses it just to look for a newer version and
+  for Customize.
+
+Now `InstalledBuildLedger` notes, at each install and full refresh, the IPA's `contentID` (a hash of
+the archive's file list, so a copy or a second import of it counts), its `line` (source and channel,
+for the app's own downloads only) and what the signed Info.plist says (`BuildFacts`).
+`OwnIPA.pick` gives a job that IPA, or a later download of the same line, or nothing. With no
+record, or one the device contradicts (the app updated itself, or another tool replaced it), it
+takes an IPA only when exactly one agrees on version and build, and on executable, Xcode, SDK and
+Mac where both say.
+
+- A job without an IPA gets a new profile whatever the setting. When that can't do, the error says
+  to install the app again. When Apple or the device link failed, it's that error instead, since
+  the next try may work.
+- An imported certificate has no profile to fetch, so those jobs are left out with one picked.
+- Lost on purpose: a newer IPA that was only imported, or that shares nothing but the bundle ID with
+  an app from before the record, no longer updates the app. That is what replaced the fork.
+- Rejected: IPAs that can't be deleted while their app is installed (the user's other idea). They
+  can take hundreds of megabytes, the Files app deletes them anyway, and the wrong one could still
+  be picked with both in storage.
+- Left as it is: importing an app's IPA still replaces an earlier import with the same bundle ID
+  (#192), so importing LiveContainer drops a fork's IPA. The fork then gets profiles only.
+- siboot has neither fault: it keeps the path of each app's own IPA, and asks for a profile first.
+- JIT had the first fault too (fixed 2026-12-27): Auto reads how an app asks for JIT in its IPA, and
+  took the newest with its bundle ID, so a fork that makes the legacy call could be opened with the
+  universal mode of the original. `JITManager.ownIPAs` goes through `OwnIPA` as the refresh does. An
+  app with no IPA known to be its own, one that updated itself included, gets Auto's default, as an
+  app with no IPA always did.
+- Not run on an iPhone. The device's side of `BuildFacts` rests on installation_proxy's answer
+  carrying the Info.plist keys; one it leaves out isn't compared.
+
+## Parity with siboot (2026-12-26)
+
+Every feature only one of the two apps had was looked at, and ported where the platform allows it.
+siboot's side is in its `ashell/README.md`. What came here:
+
+- **Developer portal** (`portal.rs`, `si_portal`, `DeveloperPortal*.swift`). One FFI call that takes
+  and returns JSON, rather than one per request: there are 17. It runs over the Certificates page's
+  sign-in (`CertManager.askPortal`), so opening it doesn't sign in twice. Apple replaces an App ID's
+  groups with the ones sent, and its lists don't say which it has, so they're read from its profile
+  before they can be changed.
+- **Client config** (`client_config.rs`, `AnisetteClientConfig*.swift`, isideload change 23). The
+  fields and the file are SideStore's. An identity belongs to the device it was provisioned as
+  (-22410 otherwise), so another client info, device ID, local user ID or serial number gets one of
+  its own and the saved sign-ins are dropped; the rest changes nothing about the identity.
+- **JIT** in LiveContainer, by the app's code, and from Shortcuts: see "JIT" above.
+- **Sources**: `releaseChannels`, screenshots, two more tries, and the last answer kept in Caches.
+  A beta track is never offered as an update: its versions don't compare with the stable ones.
+- **My apps › Refresh them every day with Shortcuts**, the steps for an automation.
+
+Rejected: a **Stable** channel for SideStore and LiveContainer + SideStore, which siboot has. It was
+taken out here in 2.6.0 on purpose.
+
+Verified: unit tests (`DeveloperPortalTests`, `AnisetteClientConfigTests`, `JITTests`,
+`SourcesTests`; in Rust `portal.rs`, `client_config.rs` and isideload's anisette tests), and each new
+page in the iOS 27.3 simulator with staged data from a scratch copy; Sources with SideStore's and
+LiveContainer's real sources. Not verified: nothing was sent to Apple, so no portal request and no
+sign-in with a client config; and nothing ran on an iPhone, so no launch into LiveContainer, no
+window and no container made for a first run.
+
+## Source updates by build and marketing version (2026-12-26, #266)
+
+`SourceListing.update` compares `version` with the installed `CFBundleShortVersionString` first, as
+before. Only when the two are the same text does it go on to `buildVersion`, against the installed
+`CFBundleVersion`, and then to `marketingVersion`. AltStore's source format lets the marketing
+version be anything (faq.altstore.io/developers/make-a-source, read on 2026-12-26) and it isn't in
+the IPA, so it is compared with that of the release that was installed. `SourceReleaseLedger` notes
+the release of each IPA downloaded from the Sources page, by the file's fingerprint as
+`DownloadLedger` does, and once it is installed, by bundle ID.
+
+- With no record, no marketing version on one side, or a record from another source, the marketing
+  version makes no update. Rejected: comparing it with the installed version instead. A source may
+  number the two differently, and apps installed until now would show updates that aren't.
+- The release recorded as installed is never an update. Otherwise a source whose `buildVersion`
+  isn't its IPA's, or an app whose version Customize changed, would be offered the same one forever.
+- Only dotted numbers are compared: "1.3 (4)" or a name has no order here.
+- An install from any other IPA clears the record. One by another tool can't be seen: if it leaves
+  version and build the same, the update stays until the app is installed from Sources.
+
+Not yet run on an iPhone.
+
+## iLoader X: a Mac's serial number for new anisette identities (2026-12-27)
+
+iloader (nab138) found it: Apple answers -29004 to an identity provisioned with no `X-Apple-I-SRL-NO`, or with `0`, and
+takes one provisioned with a serial number shaped like a Mac's. Measured here on 2026-12-27 against Apple, with
+made-up accounts: 20 of 20 new identities taken with `C02000000000`, 1 of 21 with none, 0 of 6 with `0` or `X`. It
+goes with the provisioning requests only (the table is in `rust-core/vendor/isideload/README.md`). The up to twenty (servers) and a hundred (on this iPhone) identities stay, for the day Apple changes that.
+
+## iLoader X: what of SideInstaller 2.7.2 stayed ours (2026-12-27)
+
+Its client config, developer portal and profile-only refresh do what `AnisetteClientConfig`, `PortalView` and
+`QuickRefresh` did already, with more or fewer cases each. Ours stay, with what theirs had besides: portal renaming,
+app groups and capabilities, taking a device off, the checks before a profile replaces another, and
+`InstalledBuilds`, which remembers the IPA each app came from.

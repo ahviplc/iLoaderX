@@ -30,7 +30,7 @@ No computer: <a href="https://iamgasgass.github.io/iLoaderX/install.html">iamgas
 ---
 
 iLoader X is a fork of **[SideInstaller by FrizzleM](https://github.com/FrizzleM/SideInstaller)**
-(version 2.7.1, commit `11c0868`; first forked at 2.1.1, `141d7ee`), redistributed in source form under its
+(version 2.7.2, commit `8779c7e`; first forked at 2.1.1, `141d7ee`), redistributed in source form under its
 [licence](LICENSE.md). It builds on SideInstaller's engine (on-device pairing, provisioning, signing and
 installing SideStore, LiveContainer and other IPAs), with every SideInstaller release merged in, and goes
 further:
@@ -489,7 +489,7 @@ image; `pages.yml` publishes `site/` to GitHub Pages (Settings › Pages › Sou
 
 ## What this fork changes
 
-Compared with SideInstaller 2.7.1 (`11c0868`), as its licence asks:
+Compared with SideInstaller 2.7.2 (`8779c7e`), as its licence asks:
 
 - **Name**: “iLoader X” everywhere the app shows its name, in all ten languages
   (product/target `iLoaderX`, `iLoaderXTests`, `iLoaderXLiveActivity`; the
@@ -784,6 +784,18 @@ Compared with SideInstaller 2.7.1 (`11c0868`), as its licence asks:
     IDs that are right (`app_headers` in isideload's `apple_account.rs`);
   - **up to 20 anisette identities** on each of two servers, up from six, as Apple now refuses eleven in twelve;
   - **the message for -20970** no longer says the password is wrong, in all ten languages.
+- **Sign-in takes the first identity** (after 1.8.1): a new anisette identity is made with a serial number shaped like a
+  Mac's, as [iloader](https://github.com/nab138/iloader) found, and Apple no longer answers it with -29004.
+- **SideInstaller 2.7.2** (after 1.8.1) merged in the same way:
+  - **JIT inside LiveContainer** from Tools › JIT and from Shortcuts, **Auto** picks the mode from the app's own code,
+    and the developer disk image's download is shown and can be stopped;
+  - **Sources**: beta builds, screenshots, a source's apps kept when it can't be reached, and updates told by build and
+    marketing version too;
+  - **Quick refresh** renews apps whose IPA is gone, never signs one from another build's IPA, and does iLoader X's own
+    copy last;
+  - **Developer portal**: profiles, renaming, and which app groups and capabilities an App ID has;
+  - an install waits for the 2FA code on iOS 26 and later, Location reads more CSV files, and an app opens again after
+    Customize takes two libraries out of it.
 - **Direct Connection**: install, refresh and the Tools without a loopback VPN, on Wi-Fi or with
   Personal Hotspot on, with a lockdown pairing file made once on a computer (or the Remote pairing file the
   iPhone makes by itself, only if a check has opened a connection with it). It's set up in Tools › Pairing, as in

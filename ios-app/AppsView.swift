@@ -513,8 +513,7 @@ final class SideloadedAppsManager: ObservableObject {
         entries = []
         unmatched = []
         appEntitlements = [:]
-        refreshable = []
-        unrefreshable = 0
+        refreshCandidates = []
         recorded = []
         jobs = []
         refreshSummary = nil

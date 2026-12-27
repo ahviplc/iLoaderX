@@ -5554,6 +5554,9 @@ final class Engine {
         let groups: [String]
         let caps: [String]
         let old_profile: String
+        let name: String
+        let udid: String
+        let profile_only: Bool
     }
 
     /// Apple's answer for one app: its new profile, or why it's signed again

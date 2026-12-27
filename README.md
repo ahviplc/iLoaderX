@@ -784,9 +784,9 @@ Compared with SideInstaller 2.7.2 (`8779c7e`), as its licence asks:
     IDs that are right (`app_headers` in isideload's `apple_account.rs`);
   - **up to 20 anisette identities** on each of two servers, up from six, as Apple now refuses eleven in twelve;
   - **the message for -20970** no longer says the password is wrong, in all ten languages.
-- **Sign-in takes the first identity** (after 1.8.1): a new anisette identity is made with a serial number shaped like a
+- **Sign-in takes the first identity** (1.9.0): a new anisette identity is made with a serial number shaped like a
   Mac's, as [iloader](https://github.com/nab138/iloader) found, and Apple no longer answers it with -29004.
-- **SideInstaller 2.7.2** (after 1.8.1) merged in the same way:
+- **SideInstaller 2.7.2** (1.9.0) merged in the same way:
   - **JIT inside LiveContainer** from Tools › JIT and from Shortcuts, **Auto** picks the mode from the app's own code,
     and the developer disk image's download is shown and can be stopped;
   - **Sources**: beta builds, screenshots, a source's apps kept when it can't be reached, and updates told by build and

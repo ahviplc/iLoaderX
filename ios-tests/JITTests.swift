@@ -477,17 +477,14 @@ struct LiveContainerAppTests {
 
     @Test("A window is a process of LiveContainer's own extension")
     func windows() {
+        typealias Watcher = JITMultitaskWatcher
         let folder = "/private/var/containers/Bundle/Application/1A/LiveContainer.app/"
-        #expect(JITSession.appFolder(ofExecutable: folder + "LiveContainer") == folder)
-        #expect(JITSession.appFolder(ofExecutable: "/usr/libexec/launchd") == nil)
-        func process(_ name: String, _ path: String) -> DebugServerSession.RunningProcess {
-            DebugServerSession.RunningProcess(pid: 1, name: name, path: path)
-        }
-        #expect(JITSession.isWindow(process("LiveProcess", folder + "PlugIns/LiveProcess.appex/LiveProcess"), of: folder))
-        #expect(JITSession.isWindow(process("Renamed", folder + "PlugIns/Renamed.appex/Renamed"), of: folder))
-        #expect(JITSession.isWindow(process("LiveProcess", ""), of: nil))
-        #expect(!JITSession.isWindow(process("LiveContainer", folder + "LiveContainer"), of: folder))
-        #expect(!JITSession.isWindow(process("Widget", "/private/var/containers/Bundle/Application/2B/Other.app/PlugIns/Widget.appex/Widget"),
-                                     of: folder))
+        #expect(Watcher.appFolder(of: folder + "LiveContainer") == folder)
+        #expect(Watcher.appFolder(of: "/usr/libexec/launchd") == nil)
+        #expect(Watcher.isMultitaskProcess(folder + "PlugIns/LiveProcess.appex/LiveProcess", appFolder: folder))
+        #expect(Watcher.isMultitaskProcess(folder + "PlugIns/Renamed.appex/Renamed", appFolder: folder))
+        #expect(!Watcher.isMultitaskProcess(folder + "LiveContainer", appFolder: folder))
+        #expect(!Watcher.isMultitaskProcess(
+            "/private/var/containers/Bundle/Application/2B/Other.app/PlugIns/Widget.appex/Widget", appFolder: folder))
     }
 }

@@ -46,7 +46,7 @@ struct InstalledBuildsTests {
         let app = SideloadedAppsManager.InstalledRef(
             bundleID: Self.installedID, name: "LiveContainer", teamID: Self.team,
             facts: BuildFacts(plist: device), isRecorded: recorded, build: build)
-        return SideloadedAppsManager.pair([app], with: library).first
+        return SideloadedAppsManager.pair([app], with: library, certificates: []).first
     }
 
     @Test("A fork is never signed again from the original's IPA")

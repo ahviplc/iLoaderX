@@ -786,6 +786,8 @@ Compared with SideInstaller 2.7.2 (`8779c7e`), as its licence asks:
   - **the message for -20970** no longer says the password is wrong, in all ten languages.
 - **Sign-in takes the first identity** (1.9.0): a new anisette identity is made with a serial number shaped like a
   Mac's, as [iloader](https://github.com/nab138/iloader) found, and Apple no longer answers it with -29004.
+- **A library whose signature was cut off** by another tool is signed instead of failing the install (1.9.0), as
+  [BariStore](https://github.com/barismd/BariStore) 1.7.2 does.
 - **SideInstaller 2.7.2** (1.9.0) merged in the same way:
   - **JIT inside LiveContainer** from Tools › JIT and from Shortcuts, **Auto** picks the mode from the app's own code,
     and the developer disk image's download is shown and can be stopped;

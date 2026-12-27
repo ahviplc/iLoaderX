@@ -28,6 +28,9 @@ const LINKEDIT_DATA_COMMAND_SIZE: usize = 16;
 const FAT_HEADER_SIZE: usize = 8;
 const FAT_ARCH_SIZE: usize = 20;
 const PAGE_SIZE: usize = 16 * 1024;
+/// The most of a signature that can be missing and still be made up for: far
+/// more than one takes, so a nonsense length fails instead of filling memory.
+const MAX_CUT_SIGNATURE: usize = 64 * 1024 * 1024;
 const CODE_SIGNATURE_ALIGNMENT: usize = 16;
 const SECTION_TYPE: u32 = 0xff;
 const S_ZEROFILL: u32 = 0x1;
@@ -393,6 +396,17 @@ impl ThinMachO {
             LittleEndian::read_u32(&self.data[command_offset + 8..command_offset + 12]) as usize;
         let datasize =
             LittleEndian::read_u32(&self.data[command_offset + 12..command_offset + 16]) as usize;
+
+        // iLoader X, 2026-12-27: a signature a tool cut off gets its length back,
+        // to be replaced like a whole one (BariStore's issue 133).
+        if let Some(missing) = dataoff
+            .checked_add(datasize)
+            .and_then(|end| end.checked_sub(self.data.len()))
+            && dataoff <= self.data.len()
+            && (1..=MAX_CUT_SIGNATURE).contains(&missing)
+        {
+            self.data.resize(dataoff + datasize, 0);
+        }
 
         if datasize == 0 {
             return self.allocate_code_signature(command_offset, signature_len_at);
@@ -1223,6 +1237,21 @@ pub(crate) mod tests {
         let dataoff = signature_at_end(&signed);
         assert_eq!(dataoff, align_to(macho.len(), CODE_SIGNATURE_ALIGNMENT));
         assert_eq!(signed[512..macho.len()], macho[512..]);
+    }
+
+    #[test]
+    fn replaces_a_signature_that_is_cut_off() {
+        // Cut off by a tool: the command and __LINKEDIT still say how long it was.
+        let entitlements = Dictionary::new();
+        let config = MachOSigningConfig::new("com.example.test", "TEAMID", &entitlements, None);
+        for said in [64, 64 * 1024] {
+            for left in [0, 16] {
+                let mut macho = macho_with_data_after_signature(said, &[], false);
+                macho.truncate(512 + left);
+                let signed = sign_macho_data(Path::new("Cut"), &macho, &config).unwrap();
+                assert_eq!(signature_at_end(&signed), 512, "{said} said, {left} left");
+            }
+        }
     }
 
     #[test]

@@ -75,6 +75,12 @@ Mac too (2026-11-01): a dylib given ChOma's layout and signed here without a
 certificate, its code directories then marked ad hoc, passes `codesign --verify
 --strict` and loads with `dlopen`.
 
+A signature a tool cut off, whose length says more than the file has, gets that
+length back and is replaced (iLoader X, 2026-12-27, for BariStore's issue #133).
+Before, one that said it was longer than the new one failed the install with
+"code signature requires N bytes". Tested by
+`replaces_a_signature_that_is_cut_off`.
+
 **3. `src/bundle.rs` signs every Mach-O library, not only `*.dylib`.**
 
 0.1.0 signed the loose libraries of a bundle by their name alone: a file ending

@@ -89,16 +89,23 @@ pub mod identity_search {
 /// one included: it doesn't look the account up. With a name in either header,
 /// any name, it does. The other requests are read without one, so they're sent
 /// as before.
-fn app_headers() -> HeaderMap {
+///
+/// `xcode`: what iloader names since 2.4.8 (upstream `476ca11`, `d5c6e65`),
+/// there and in `cpd`. It's asked once more with when Apple answers iLoader X's
+/// own name with -20970; that answer comes before the password is sent, so
+/// asking again risks no lock.
+fn app_headers(xcode: bool) -> HeaderMap {
+    let (bundle_id, name) = if xcode {
+        ("com.apple.dt.Xcode", "Xcode")
+    } else {
+        ("com.iamgasgass.iloaderx", "iLoader X")
+    };
     let mut headers = HeaderMap::new();
     headers.insert(
         "X-Apple-I-Client-Bundle-Id",
-        HeaderValue::from_static("com.iamgasgass.iloaderx"),
+        HeaderValue::from_static(bundle_id),
     );
-    headers.insert(
-        "X-Apple-Client-App-Name",
-        HeaderValue::from_static("iLoader X"),
-    );
+    headers.insert("X-Apple-Client-App-Name", HeaderValue::from_static(name));
     headers
 }
 
@@ -1008,7 +1015,7 @@ impl AppleAccount {
 
             let mut response = self
                 .grandslam_client
-                .plist_request(&gs_service_url, &init_request(&cpd), Some(app_headers()), true)
+                .plist_request(&gs_service_url, &init_request(&cpd), Some(app_headers(false)), true)
                 .await
                 .context("Failed to send initial login request")?;
 
@@ -1028,7 +1035,7 @@ impl AppleAccount {
                     .get_client_provided_data();
                 response = self
                     .grandslam_client
-                    .plist_request(&gs_service_url, &init_request(&cpd), Some(app_headers()), true)
+                    .plist_request(&gs_service_url, &init_request(&cpd), Some(app_headers(false)), true)
                     .await
                     .context("Failed to send initial login request after the anisette resync")?;
             }
@@ -1048,6 +1055,21 @@ impl AppleAccount {
             break (response, cpd);
         };
         drop(search);
+
+        let xcode = Self::status_code(&response) == Some(-20970);
+        let (response, cpd) = if xcode {
+            info!("Apple answered -20970 to iLoader X's name; asking once more with Xcode's");
+            let mut cpd = cpd;
+            cpd.insert("capp".into(), "Xcode".into());
+            let response = self
+                .grandslam_client
+                .plist_request(&gs_service_url, &init_request(&cpd), Some(app_headers(true)), true)
+                .await
+                .context("Failed to send initial login request as Xcode")?;
+            (response, cpd)
+        } else {
+            (response, cpd)
+        };
 
         let response = response
             .check_grandslam_error()
@@ -1111,7 +1133,7 @@ impl AppleAccount {
 
         debug!("Sending proof login request");
 
-        let mut proof_headers = app_headers();
+        let mut proof_headers = app_headers(xcode);
         proof_headers.insert("Connection", HeaderValue::from_static("close"));
 
         let response2 = self
@@ -1157,12 +1179,11 @@ impl AppleAccount {
     /// (hsc 433), "This action could not be completed due to possible
     /// environment mismatch."
     fn identity_refused(response: &Dictionary) -> bool {
-        response
-            .get("Status")
-            .and_then(|status| status.as_dictionary())
-            .and_then(|status| status.get("ec"))
-            .and_then(|ec| ec.as_signed_integer())
-            == Some(-29004)
+        Self::status_code(response) == Some(-29004)
+    }
+
+    fn status_code(response: &Dictionary) -> Option<i64> {
+        response.get("Status")?.as_dictionary()?.get("ec")?.as_signed_integer()
     }
 
     /// The resync data (base64) in a GrandSlam `Response` whose `Status` asks
@@ -1746,7 +1767,7 @@ mod refused_identity_tests {
     /// Answers `init` with -29004 for the first `refused` identities, and with
     /// -20970 (no such account) for the rest. Notes which identities asked. A
     /// request that names no app gets -20970 at once, as from Apple, and isn't
-    /// noted.
+    /// noted. One as Xcode is noted as such.
     fn serve(refused: usize) -> (String, Arc<Mutex<Vec<String>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/grandslam/GsService2", listener.local_addr().unwrap());
@@ -1777,6 +1798,10 @@ mod refused_identity_tests {
                 };
                 if named {
                     seen.lock().unwrap().push(id);
+                } else if text.to_lowercase().contains("x-apple-client-app-name: xcode\r\n")
+                    && text.contains("<key>capp</key>")
+                {
+                    seen.lock().unwrap().push("Xcode".into());
                 }
                 let body = format!(
                     "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
@@ -1838,7 +1863,7 @@ mod refused_identity_tests {
     #[test]
     fn a_refused_identity_is_replaced_until_apple_takes_one() {
         let (error, asked) = sign_in(3, true);
-        assert_eq!(asked, ["1", "2", "3", "4"]);
+        assert_eq!(asked, ["1", "2", "3", "4", "Xcode"], "-20970 is asked again as Xcode");
         // The answer is about the account now.
         assert!(error.contains("-20970"), "{error}");
         assert!(!error.contains("-29004"), "{error}");
@@ -1846,7 +1871,7 @@ mod refused_identity_tests {
 
     #[test]
     fn an_identity_apple_takes_is_kept() {
-        assert_eq!(sign_in(0, true).1, ["1"]);
+        assert_eq!(sign_in(0, true).1, ["1", "Xcode"]);
     }
 
     #[test]
@@ -1862,7 +1887,7 @@ mod refused_identity_tests {
     fn a_provider_can_offer_more() {
         let provider = |stops_at| Identities { made: 0, in_use: false, replaces: true, most: 100, stops_at };
         let (error, asked) = sign_in_with(60, provider(usize::MAX));
-        assert_eq!(asked.len(), 61);
+        assert_eq!(asked.len(), 62, "61 identities, and the last as Xcode");
         assert!(error.contains("-20970"), "{error}");
         assert_eq!(sign_in_with(usize::MAX, provider(usize::MAX)).1.len(), 100);
         // Stopped by the app: no further identity, and an error it can tell.

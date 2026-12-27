@@ -17,7 +17,7 @@ use tracing::{debug, info, warn};
 
 use crate::SideloadError;
 use crate::anisette::remote_v3::state::AnisetteState;
-use crate::anisette::{AnisetteClientInfo, AnisetteData, AnisetteProvider, is_not_provisioned};
+use crate::anisette::{AnisetteClientInfo, AnisetteData, AnisetteProvider, SERIAL, SERIAL_HEADER, is_not_provisioned};
 use crate::auth::grandslam::GrandSlam;
 use crate::util::plist::PlistDataExtract;
 use crate::util::storage::{SideloadingStorage, new_storage};
@@ -720,6 +720,7 @@ impl RemoteV3AnisetteProvider {
             "X-Mme-Device-Id",
             HeaderValue::from_str(&state.get_device_id())?,
         );
+        headers.insert(SERIAL_HEADER, HeaderValue::from_static(SERIAL));
 
         Ok(headers)
     }

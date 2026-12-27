@@ -26,7 +26,7 @@ use uuid::Uuid;
 
 use crate::SideloadError;
 use crate::anisette::client_config::ClientConfig;
-use crate::anisette::{AnisetteClientInfo, AnisetteData, AnisetteProvider};
+use crate::anisette::{AnisetteClientInfo, AnisetteData, AnisetteProvider, SERIAL_HEADER};
 use crate::auth::grandslam::GrandSlam;
 use crate::util::plist::PlistDataExtract;
 use crate::util::storage::SideloadingStorage;
@@ -100,6 +100,7 @@ impl Identity {
         let mut headers = HeaderMap::new();
         headers.insert("X-Apple-I-MD-LU", HeaderValue::from_str(&self.local_user(config))?);
         headers.insert("X-Mme-Device-Id", HeaderValue::from_str(&self.device_id(config))?);
+        headers.insert(SERIAL_HEADER, HeaderValue::from_str(config.serial())?);
         Ok(headers)
     }
 
@@ -497,6 +498,7 @@ mod tests {
         let told = made.headers(&provider.config).unwrap();
         assert_eq!(told["X-Apple-I-MD-LU"], "0");
         assert_eq!(told["X-Mme-Device-Id"], "01234567-89AB-CDEF-0123-456789ABCDEF");
+        assert_eq!(told[SERIAL_HEADER], crate::anisette::SERIAL, "C02X isn't a Mac's");
         provider.save(&made).unwrap();
         *provider.identity() = Some(made);
         provider.require_current_mac_identity();

@@ -111,7 +111,9 @@ struct AnisetteClientConfig: Equatable {
             switch self {
             case .deviceID, .localUserID:   L("Made with the identity")
             case .routingInfo:              L("As Apple gives it")
-            case .serialNumber, .timeZone:  L("Not sent")
+            // Said as an identity is made; `SERIAL` in isideload. One that isn't like a Mac's (SideStore's 0) isn't used there.
+            case .serialNumber: "C02000000000"
+            case .timeZone:     L("Not sent")
             case .clientInfo, .userAgent, .locale, .xcodeVersion: ownValue
             }
         }

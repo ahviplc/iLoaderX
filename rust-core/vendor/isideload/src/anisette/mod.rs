@@ -41,6 +41,16 @@ pub struct AnisetteData {
 }
 
 // Some headers don't seem to be required. I guess not including them is technically more efficient soooo
+/// The Mac's serial number Apple is told as it provisions an identity, iloader's
+/// (2.4.7, upstream `629759e`). It's what -29004 was about: since December 2026
+/// Apple turns down, at the first sign-in, nearly every identity provisioned
+/// without one, and adding it later doesn't help. On 2026-12-27, with made-up
+/// accounts, it took 20 of 20 identities provisioned with it and 1 of 21
+/// without, whether or not the sign-in's own requests said it. So it's sent
+/// there alone, and an identity from before that Apple took is kept.
+pub const SERIAL_HEADER: &str = "X-Apple-I-SRL-NO";
+pub const SERIAL: &str = "C02000000000";
+
 impl AnisetteData {
     pub fn get_headers(&self) -> HashMap<String, String> {
         //let dt: DateTime<Utc> = Utc::now().round_subsecs(0);

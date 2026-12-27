@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use sha2::{Digest, Sha256};
 use tracing::warn;
 
-use crate::anisette::AnisetteClientInfo;
+use crate::anisette::{AnisetteClientInfo, SERIAL};
 use crate::anisette::remote_v3::{CURRENT_MAC_CLIENT_INFO, CURRENT_MAC_USER_AGENT};
 use crate::util::storage::SideloadingStorage;
 
@@ -78,6 +78,14 @@ impl ClientConfig {
         HEADERS.iter().filter_map(|(key, header)| Some((*header, self.get(key)?.to_string()))).collect()
     }
 
+    /// The serial number said as an identity is provisioned. It has to look
+    /// like a Mac's: 0, what SideStore's files say, is refused like none.
+    pub fn serial(&self) -> &str {
+        self.get("customSerialNumber")
+            .filter(|s| (10..=12).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()))
+            .unwrap_or(SERIAL)
+    }
+
     /// Added to the names of the identity's and the session's files: "" for
     /// iLoader X's own Mac. siboot X names them the same way.
     pub fn identity(&self) -> String {
@@ -103,6 +111,14 @@ mod tests {
             assert_eq!((info.client_info.as_str(), info.user_agent.as_str()), (CURRENT_MAC_CLIENT_INFO, CURRENT_MAC_USER_AGENT));
             assert!(info.xcode_version.is_none() && info.locale.is_none());
             assert!(config.headers().is_empty() && config.identity().is_empty());
+        }
+    }
+
+    #[test]
+    fn an_identity_is_made_with_a_macs_serial_number() {
+        for (raw, told) in [("{}", SERIAL), (r#"{"customSerialNumber": "0"}"#, SERIAL),
+                            (r#"{"customSerialNumber": "C02ABCDEFGHJ"}"#, "C02ABCDEFGHJ")] {
+            assert_eq!(ClientConfig::parse(raw.as_bytes()).serial(), told);
         }
     }
 

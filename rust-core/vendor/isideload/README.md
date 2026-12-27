@@ -1133,6 +1133,34 @@ A sign-in offers up to 100 identities with it (`max_identities`; 20 through a
 server), and `apple_account::identity_search` lets the app stop between two and
 see which one it's at.
 
+## Serial number at provisioning, and Xcode's name (iLoader X)
+
+`src/anisette/mod.rs` (`SERIAL`), `remote_v3/mod.rs`, `macos_adi.rs`,
+`client_config.rs`, `src/auth/apple_account.rs`. From upstream 1.0.1 and 1.0.2
+(`629759e`, `476ca11`, `d5c6e65`; iloader 2.4.7 and 2.4.8), measured on
+2026-12-27 with the on-device engine and made-up accounts:
+
+| provisioned with | `init` with | Apple took |
+|---|---|---|
+| `X-Apple-I-SRL-NO: C02000000000` | the same | 16 of 16 |
+| the same | no serial number | 4 of 4 |
+| no serial number | none, or the serial number | 1 of 21 |
+| `0` (what SideStore's files say) or `X` | the same | 0 of 6 |
+| another Mac-like serial | the same | 3 of 3 |
+
+So -29004 was never about chance: an identity needs a serial number when it's
+provisioned, and nothing sent later mends one that hasn't. It's sent there and
+nowhere else (upstream sends it with every GrandSlam request), which leaves the
+sign-ins people have as they are: upstream renames its anisette state to make
+everyone provision again, and with it asks for a new verification code. An
+identity Apple refuses is still replaced, as in change 2.
+
+`init` keeps naming iLoader X, which Apple takes, and is asked once more as
+Xcode, with `capp` in `cpd`, when the answer is -20970. A typo in the address
+gets -20970 both times. Tests: `an_identity_is_made_with_a_macs_serial_number`,
+`a_refused_identity_is_replaced_until_apple_takes_one`, and, against Apple,
+`cargo test -- --ignored a_sign_in_against_apple` (under 5 s; it took minutes).
+
 ## Moving to a newer upstream
 
 Rebase the fork branch onto the new revision (NOTES.md, "Vendored crates"),

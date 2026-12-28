@@ -2191,7 +2191,6 @@ let chineseStrings: [String: String] = [
     "Download profile": "下载描述文件",
     "Downloading the profile": "正在下载描述文件",
     "Expires in %d days": "%d 天后到期",
-    "Hand over the password too": "同时交出密码",
     "In the background, iLoader X refreshes the apps with less than 3 days left when iOS lets it, usually while the iPhone charges. Direct Connection or Loopback has to be on then, and iOS doesn't promise when, or whether, it runs.":
         "iLoader X 会在 iOS 允许时（通常是 iPhone 充电时）在后台刷新剩余不足 3 天的 App。届时 Direct Connection 或 Loopback 必须处于打开状态，而且 iOS 不保证何时运行，也不保证一定运行。",
     "New App ID": "新建 App ID",
@@ -2210,8 +2209,26 @@ let chineseStrings: [String: String] = [
     "Registering": "正在注册",
     "Remind me": "提醒我",
     "Remind me before apps expire": "在 App 到期前提醒我",
-    "SideStore installed with your Apple ID opens already signed in. It gets a token for Apple's developer portal and your certificate, not your password. AltStore and older SideStore builds sign in only with the password: they get it if you turn on the second switch, and ask for it otherwise. A small library added to the store moves all this into its Keychain the first time it opens, then deletes the file it came in. Open the store right after installing it.":
-        "用你的 Apple ID 安装的 SideStore 打开时即已登录。它得到的是 Apple 开发者门户的令牌和你的证书，而不是你的密码。AltStore 和较旧的 SideStore 版本只能用密码登录：打开第二个开关，它们就会得到密码，否则会向你询问。添加到商店中的一个小型库会在首次打开时把这些内容移入其钥匙串，然后删除传送它们的文件。请在安装后立即打开商店。",
+    "Hand over the password without asking": "不询问直接交出密码",
+    "SideStore installed with your Apple ID opens already signed in. It gets a sign-in of its own, which Apple sends a code for the first time, and your certificate, not your password. AltStore and older SideStore builds sign in only with the password: you're asked before they get it, unless the second switch is on. A small library added to the store moves all this into its Keychain the first time it opens, then deletes the file it came in. Open the store right after installing it.":
+        "用你的 Apple ID 安装的 SideStore 打开时已经登录。它会得到一个专属的登录（首次 Apple 会为此发送验证码）和你的证书，而不是你的密码。AltStore 和较旧的 SideStore 版本只能用密码登录：除非打开第二个开关，否则交出之前会先询问你。添加到商店里的一个小型库会在首次打开时把这些移入它的钥匙串，然后删除带来它们的文件。请在安装后马上打开商店。",
+    "Sign in for %@?": "要为 %@ 登录吗？",
+    "%@ can't use iLoader X's own sign-in, so it needs one of its own to open signed in. Apple sends a code, and it's asked for only this once. Without it, the app is installed all the same and asks for your Apple ID when it opens.":
+        "%@ 无法使用 iLoader X 自己的登录，因此需要一个专属的登录才能在打开时已登录。Apple 会发送验证码，只需这一次。不登录也会照常安装，App 打开时会询问你的 Apple ID。",
+    "Sign in for %@": "为 %@ 登录",
+    "Not now": "以后再说",
+    "Open %@ signed in?": "打开 %@ 时已登录？",
+    "%@ signs in only with your Apple ID's password. iLoader X can put it in its Keychain, where %@ would keep it anyway.":
+        "%@ 只能用你的 Apple ID 密码登录。iLoader X 可以把密码放进它的钥匙串，%@ 本来也会保存在那里。",
+    "Hand it over": "交出",
+    "It asks for it itself": "让它自己询问",
+    "Open iLoader X to answer.": "打开 iLoader X 来回答。",
+    "Open AltStore from your Home Screen: it signs in with your Apple ID by itself.":
+        "从主屏幕打开 AltStore：它会用你的 Apple ID 自动登录。",
+    "SideStore has an Account.sideconf you exported, and asks for its file password. Delete it in the Files app to stop that.":
+        "SideStore 里有一个你导出的 Account.sideconf，会询问该文件的密码。在“文件”App 中将其删除即可停止询问。",
+    "iLoader X couldn't sign in for %@ (%@), so it asks for your Apple ID when it opens. Install it again to try once more.":
+        "iLoader X 未能为 %@ 登录（%@），因此它打开时会询问你的 Apple ID。重新安装即可再试一次。",
     "That isn't a UDID. It's 40 letters and digits, or 8 and 16 with a dash between them.":
         "这不是 UDID。UDID 由 40 个字母和数字组成，或由连字符隔开的 8 个和 16 个字符组成。",
     "That isn't an identifier. It's two or more parts with dots between them, such as com.example.app, in letters, digits and dashes.":

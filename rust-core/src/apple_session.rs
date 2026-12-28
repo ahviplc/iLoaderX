@@ -33,6 +33,38 @@ use crate::error_text::report_text;
 /// Sign in again this long before Apple's stated expiry rather than race it.
 const EXPIRY_MARGIN_SECS: u64 = 10 * 60;
 
+/// The same for a sign-in a store is handed (`store_login.rs`): it can't renew
+/// its token, so it gets one that lasts a day at least.
+const STORE_MARGIN_SECS: u64 = 24 * 60 * 60;
+
+/// What `open` keeps of a sign-in, and goes on with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Keep {
+    /// Nothing: someone else's account (Side by Side).
+    Nothing,
+    /// The session, for the next sign-ins.
+    Session,
+    /// The session, to be handed to a store. Without a password only a kept
+    /// one will do (`PASSWORD_NEEDED`).
+    ForStore,
+}
+
+impl Keep {
+    fn margin(self) -> u64 {
+        if self == Keep::ForStore { STORE_MARGIN_SECS } else { EXPIRY_MARGIN_SECS }
+    }
+}
+
+impl From<bool> for Keep {
+    fn from(remember: bool) -> Self {
+        if remember { Keep::Session } else { Keep::Nothing }
+    }
+}
+
+/// What `open` says when it's to go on with a kept session alone and there's
+/// none that lasts.
+pub(crate) const PASSWORD_NEEDED: &str = "no kept sign-in to go on with: the password is needed";
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 struct SavedSession {
     apple_id: String,
@@ -43,10 +75,14 @@ struct SavedSession {
     expiry: u64,
     /// Unix seconds.
     saved_at: u64,
+    /// The anisette server signed in through; empty in one saved before this
+    /// was kept.
+    #[serde(default)]
+    server: String,
 }
 
 impl SavedSession {
-    fn new(apple_id: &str, adsid: &str, token: &AppToken, now: u64) -> Self {
+    fn new(apple_id: &str, adsid: &str, token: &AppToken, server: &str, now: u64) -> Self {
         SavedSession {
             apple_id: apple_id.to_string(),
             adsid: adsid.to_string(),
@@ -54,6 +90,7 @@ impl SavedSession {
             duration: token.duration,
             expiry: token.expiry,
             saved_at: now,
+            server: server.to_string(),
         }
     }
 
@@ -66,11 +103,12 @@ impl SavedSession {
         })
     }
 
-    fn usable_for(&self, apple_id: &str, now: u64) -> bool {
+    /// Whether it's `apple_id`'s and lasts longer than `margin` seconds.
+    fn usable_for(&self, apple_id: &str, now: u64, margin: u64) -> bool {
         normalize_id(&self.apple_id) == normalize_id(apple_id)
             && self
                 .expires_at()
-                .is_none_or(|expires| now.saturating_add(EXPIRY_MARGIN_SECS) < expires)
+                .is_none_or(|expires| now.saturating_add(margin) < expires)
     }
 
     fn app_token(&self) -> AppToken {
@@ -203,8 +241,22 @@ fn forget_one(storage_dir: &Path, apple_id: &str, engine: &Engine) -> bool {
     lower || as_typed
 }
 
-/// Drop an account's saved sessions, for signing out.
+/// The anisette server of the session kept for `apple_id` in `storage_dir`:
+/// None without a session, empty when it doesn't say.
+pub(crate) fn kept_server(storage_dir: &Path, apple_id: &str) -> Option<String> {
+    load(storage_dir, &normalize_id(apple_id), &Engine::Server).map(|saved| saved.server)
+}
+
+/// Drop an account's saved sessions, for signing out: the stores' too.
 pub(crate) fn forget(storage_dir: &Path, apple_id: &str) -> bool {
+    let mut forgotten = forget_in(storage_dir, apple_id);
+    for store in crate::store_login::folders(storage_dir) {
+        forgotten |= forget_in(&store, apple_id);
+    }
+    forgotten
+}
+
+fn forget_in(storage_dir: &Path, apple_id: &str) -> bool {
     let mut forgotten = forget_one(storage_dir, apple_id, &Engine::Server);
     for id in [normalize_id(apple_id), apple_id.trim().to_string()] {
         let Ok(files) = std::fs::read_dir(account_dir(storage_dir, &id)) else { continue };
@@ -258,14 +310,15 @@ fn unix_now() -> u64 {
 }
 
 /// Opens a developer session for `apple_id` and lists its teams. With
-/// `remember`, the saved token is tried first and a new one is saved; without
-/// it (Side by Side, which uses someone else's account) nothing is read or saved.
+/// a session to `keep`, the saved token is tried first and a new one is saved;
+/// with `Keep::Nothing` (Side by Side, which uses someone else's account)
+/// nothing is read or saved.
 pub(crate) async fn open<C, Fut>(
     apple_id: &str,
     password: &str,
     anisette_url: &str,
     storage_dir: &Path,
-    remember: bool,
+    keep: Keep,
     two_factor: C,
     label: &str,
 ) -> Result<(DeveloperSession, Vec<DeveloperTeam>), String>
@@ -275,12 +328,17 @@ where
 {
     let now = unix_now();
     let engine = &Engine::of(anisette_url, storage_dir);
-    let saved = if remember { load(storage_dir, apple_id, engine) } else { None };
+    let margin = keep.margin();
+    let saved = if keep == Keep::Nothing { None } else { load(storage_dir, apple_id, engine) };
+    let only_kept = keep == Keep::ForStore && password.is_empty();
+    if only_kept && !saved.as_ref().is_some_and(|s| s.usable_for(apple_id, now, margin)) {
+        return Err(PASSWORD_NEEDED.to_string());
+    }
 
     // Reusing a saved session only talks to the developer portal, which needs no
     // GrandSlam URL bag, so that's tried first without fetching one. If anything
     // goes wrong there, the path below checks the session again as it always has.
-    if let Some(saved) = saved.as_ref().filter(|s| s.usable_for(apple_id, now)) {
+    if let Some(saved) = saved.as_ref().filter(|s| s.usable_for(apple_id, now, margin)) {
         match reuse_without_url_bag(saved, anisette_url, storage_dir).await {
             Ok(opened) => {
                 tracing::info!(
@@ -309,7 +367,7 @@ where
         .map_err(|e| format!("login failed: {}", report_text(&e)))?;
 
     if let Some(saved) = saved {
-        if saved.usable_for(apple_id, now) {
+        if saved.usable_for(apple_id, now, margin) {
             let mut dev = DeveloperSession::new(
                 saved.app_token(),
                 saved.adsid.clone(),
@@ -340,6 +398,9 @@ where
             tracing::info!("{label}: the saved developer session has expired; signing in again");
             forget_one(storage_dir, apple_id, engine);
         }
+    }
+    if only_kept {
+        return Err(PASSWORD_NEEDED.to_string());
     }
 
     // Apple refuses the developer token for anisette from its Android library
@@ -375,8 +436,8 @@ where
         .ok_or("developer session: the sign-in response carried no adsid")?
         .to_string();
 
-    if remember {
-        let saved = SavedSession::new(apple_id, &adsid, &token, now);
+    if keep != Keep::Nothing {
+        let saved = SavedSession::new(apple_id, &adsid, &token, anisette_url, now);
         match store(storage_dir, &saved, engine) {
             Ok(()) => tracing::info!(
                 "{label}: saved the developer session for later sign-ins{}",
@@ -440,6 +501,7 @@ mod tests {
             duration,
             expiry,
             saved_at,
+            server: String::new(),
         }
     }
 
@@ -463,16 +525,16 @@ mod tests {
     fn falls_back_to_duration_then_to_trying_the_token() {
         assert_eq!(saved(0, 3_600, NOW).expires_at(), Some(NOW + 3_600));
         assert_eq!(saved(0, 0, NOW).expires_at(), None);
-        assert!(saved(0, 0, NOW).usable_for("someone@example.com", NOW));
+        assert!(saved(0, 0, NOW).usable_for("someone@example.com", NOW, EXPIRY_MARGIN_SECS));
     }
 
     #[test]
     fn signs_in_again_ahead_of_expiry_and_only_for_the_same_apple_id() {
         let session = saved(NOW + EXPIRY_MARGIN_SECS + 60, 0, NOW);
-        assert!(session.usable_for("someone@example.com", NOW));
-        assert!(!session.usable_for("someone@example.com", NOW + 120));
-        assert!(!session.usable_for("someone.else@example.com", NOW));
-        assert!(!saved(NOW - 1, 0, NOW - 100).usable_for("someone@example.com", NOW));
+        assert!(session.usable_for("someone@example.com", NOW, EXPIRY_MARGIN_SECS));
+        assert!(!session.usable_for("someone@example.com", NOW + 120, EXPIRY_MARGIN_SECS));
+        assert!(!session.usable_for("someone.else@example.com", NOW, EXPIRY_MARGIN_SECS));
+        assert!(!saved(NOW - 1, 0, NOW - 100).usable_for("someone@example.com", NOW, EXPIRY_MARGIN_SECS));
     }
 
     #[test]
@@ -513,7 +575,7 @@ mod tests {
         assert!(!account_dir(&dir, "Someone@Example.com").exists());
         assert_eq!(std::fs::read(account_dir(&dir, "someone@example.com").join("key")).unwrap(), b"KEY");
         let moved = load(&dir, "someone@example.com", &Engine::Server).unwrap();
-        assert!(moved.usable_for("someone@example.com", NOW));
+        assert!(moved.usable_for("someone@example.com", NOW, EXPIRY_MARGIN_SECS));
         // Already lower case: nothing moves, and a folder there is never overwritten.
         assert_eq!(normalized(&dir, "someone@example.com"), "someone@example.com");
         std::fs::create_dir_all(account_dir(&dir, "Someone@Example.com")).unwrap();
@@ -607,5 +669,44 @@ mod tests {
         assert!(forget(&dir, "Someone@Example.com"));
         assert!(load(&dir, "someone@example.com", &here).is_none() && load(&dir, "someone@example.com", &other).is_none());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_stores_token_has_a_day_left_and_is_kept_with_its_server() {
+        assert_eq!((Keep::from(true), Keep::from(false)), (Keep::Session, Keep::Nothing));
+        let mut session = saved(NOW + 3_600 * 20, 0, NOW);
+        assert!(session.usable_for("someone@example.com", NOW, Keep::Session.margin()));
+        assert!(!session.usable_for("someone@example.com", NOW, Keep::ForStore.margin()));
+        // One from before the server was kept is read all the same.
+        let old = r#"{"apple_id":"a@b.c","adsid":"x","token":"t","duration":0,"expiry":0,"saved_at":1}"#;
+        assert_eq!(serde_json::from_str::<SavedSession>(old).unwrap().server, "");
+
+        let dir = std::env::temp_dir().join(format!("si-session-store-{}", std::process::id()));
+        assert_eq!(kept_server(&dir, "someone@example.com"), None);
+        session.server = "https://new.ani.sidestore.io".into();
+        store(&dir, &session, &Engine::Server).unwrap();
+        assert_eq!(kept_server(&dir, " Someone@example.com").as_deref(), Some("https://new.ani.sidestore.io"));
+
+        // Signing out drops the stores' as well.
+        for folder in crate::store_login::folders(&dir) {
+            store(&folder, &session, &Engine::Server).unwrap();
+        }
+        assert!(forget(&dir, "someone@example.com"));
+        for folder in crate::store_login::folders(&dir) {
+            assert_eq!(kept_server(&folder, "someone@example.com"), None);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn without_a_password_a_store_only_gets_a_kept_sign_in() {
+        let dir = std::env::temp_dir().join(format!("si-session-none-{}", std::process::id()));
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let opened = rt.block_on(open(
+            "someone@example.com", "", "http://127.0.0.1:9", &dir, Keep::ForStore,
+            |_| std::future::ready(Ok(TwoFactorCallbackResponse::Abort)), "test",
+        ));
+        assert_eq!(opened.err().as_deref(), Some(PASSWORD_NEEDED));
+        assert!(!dir.exists());
     }
 }

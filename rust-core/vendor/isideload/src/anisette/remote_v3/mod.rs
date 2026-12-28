@@ -93,6 +93,70 @@ const STOCK_CLIENTS: [&str; 2] = [
     "<MacBookPro15,1> <Mac OS X;10.15.2;19C57>",
 ];
 
+/// In a storage of its own, says which app the identities in it are made for:
+/// one that goes on with the developer token by itself, and so has to show the
+/// server and Apple the very same identity (`MadeFor`).
+pub const MADE_FOR_KEY: &str = "anisette_made_for";
+
+/// Which app shows the identities of a storage. A token only works with the
+/// identity it was issued to, so an identity whose token is handed to another
+/// app is made the way that app shows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MadeFor {
+    /// The app this crate is part of, or one that shows them as it does.
+    #[default]
+    Itself,
+    /// SideStore 0.7.0 on (SideSign's `RemoteAnisetteDataProvider`): the
+    /// identifier goes out as 32 hexadecimal digits. The servers read it as
+    /// base64 either way and keep the first 16 bytes, so the same 16 bytes
+    /// sent in base64 are another machine to them. It names the device in
+    /// capitals, as Swift writes a UUID, and always as the Mac in its settings
+    /// (`CURRENT_MAC_CLIENT_INFO`, which goes there with the token).
+    SideStore,
+}
+
+impl MadeFor {
+    /// What `MADE_FOR_KEY` holds for SideStore's.
+    pub const SIDESTORE: &'static str = "sidestore";
+
+    fn of(storage: &dyn SideloadingStorage) -> Self {
+        match storage.retrieve(MADE_FOR_KEY) {
+            Ok(Some(app)) if app.trim() == Self::SIDESTORE => MadeFor::SideStore,
+            _ => MadeFor::Itself,
+        }
+    }
+
+    /// The identifier as the servers are told it.
+    fn identifier(self, state: &AnisetteState) -> String {
+        match self {
+            MadeFor::Itself => BASE64_STANDARD.encode(state.keychain_identifier),
+            MadeFor::SideStore => hex::encode(state.keychain_identifier),
+        }
+    }
+
+    fn device_id(self, state: &AnisetteState) -> String {
+        match self {
+            MadeFor::Itself => state.get_device_id(),
+            MadeFor::SideStore => state.get_device_id().to_uppercase(),
+        }
+    }
+
+    /// `client_info_to_use`, except that SideStore says it's the same Mac
+    /// whatever the server hands out. None through a server whose library
+    /// isn't macOS's.
+    fn client_info(self, advertised: &AnisetteClientInfo) -> Option<AnisetteClientInfo> {
+        match self {
+            MadeFor::Itself => Some(client_info_to_use(advertised)),
+            MadeFor::SideStore if android_adi(advertised) => None,
+            MadeFor::SideStore => mac_version(&advertised.client_info).map(|_| AnisetteClientInfo {
+                client_info: CURRENT_MAC_CLIENT_INFO.to_string(),
+                user_agent: CURRENT_MAC_USER_AGENT.to_string(),
+                ..Default::default()
+            }),
+        }
+    }
+}
+
 /// The client info to tell GrandSlam, given what the server hands out.
 ///
 /// The server's own, unless it is a stock one or an Android phone's (which
@@ -306,6 +370,8 @@ pub struct RemoteV3AnisetteProvider {
     /// The key of the identity this provider provisioned last. Nothing has
     /// signed in with it until this sign-in goes through.
     made: Option<String>,
+    /// Which app shows the identities in `storage`.
+    made_for: MadeFor,
 }
 
 impl RemoteV3AnisetteProvider {
@@ -324,6 +390,7 @@ impl RemoteV3AnisetteProvider {
             state: None,
             state_key: None,
             url: url.to_string(),
+            made_for: MadeFor::of(storage.as_ref()),
             storage,
             serial_number,
             client: reqwest::ClientBuilder::new()
@@ -352,6 +419,7 @@ impl RemoteV3AnisetteProvider {
     }
 
     pub fn set_storage(mut self, storage: Box<dyn SideloadingStorage>) -> RemoteV3AnisetteProvider {
+        self.made_for = MadeFor::of(storage.as_ref());
         self.storage = storage;
         self
     }
@@ -394,7 +462,10 @@ impl AnisetteProvider for RemoteV3AnisetteProvider {
             .json::<AnisetteClientInfo>()
             .await
             .context("Failed to read the anisette server's client info")?;
-        let info = client_info_to_use(&advertised);
+        let info = self
+            .made_for
+            .client_info(&advertised)
+            .ok_or_else(|| report!("This anisette server isn't on Apple's macOS library, which the sign-in for SideStore needs"))?;
         if info.client_info == advertised.client_info.trim() {
             info!("Client info: {}, as the anisette server suggests", info.client_info);
         } else {
@@ -531,7 +602,7 @@ impl AnisetteProvider for RemoteV3AnisetteProvider {
         let key = slots.new_key(|k| self.load_state(k).is_some());
         info!("Provisioning a new anisette identity ({key}) with this server");
         let mut state = AnisetteState::new();
-        Self::provision_state(&mut state, gs, &self.url)
+        Self::provision_state(&mut state, gs, &self.url, self.made_for)
             .await
             .context("Failed to provision")?;
         // Checked before it's kept, so a server that can't use what it
@@ -621,12 +692,12 @@ impl RemoteV3AnisetteProvider {
         let client_info = self.get_client_info().await?;
 
         let mut body = serde_json::json!({
-            "identifier": BASE64_STANDARD.encode(state.keychain_identifier),
+            "identifier": self.made_for.identifier(state),
             "adi_pb": BASE64_STANDARD.encode(adi_pb),
         });
         if let Some(sim) = sim {
             body["sim"] = serde_json::Value::String(sim.to_string());
-            body["device_id"] = serde_json::Value::String(state.get_device_id());
+            body["device_id"] = serde_json::Value::String(self.made_for.device_id(state));
             body["md_lu"] = serde_json::Value::String(hex::encode(state.get_md_lu()));
         }
 
@@ -670,7 +741,7 @@ impl RemoteV3AnisetteProvider {
                     one_time_password,
                     routing_info,
                     _device_description: client_info.client_info.clone(),
-                    device_unique_identifier: state.get_device_id(),
+                    device_unique_identifier: self.made_for.device_id(state),
                     _local_user_id: hex::encode(state.get_md_lu()),
                     generated_at: SystemTime::now(),
                     extra: Vec::new(),
@@ -698,7 +769,7 @@ impl RemoteV3AnisetteProvider {
         }
     }
 
-    async fn provisioning_headers(state: &AnisetteState) -> Result<HeaderMap, Report> {
+    async fn provisioning_headers(state: &AnisetteState, made_for: MadeFor) -> Result<HeaderMap, Report> {
         let mut headers = HeaderMap::new();
         headers.insert(
             "X-Apple-I-MD-LU",
@@ -718,7 +789,7 @@ impl RemoteV3AnisetteProvider {
         // headers.insert("X-Apple-Locale", HeaderValue::from_static("en_US"));
         headers.insert(
             "X-Mme-Device-Id",
-            HeaderValue::from_str(&state.get_device_id())?,
+            HeaderValue::from_str(&made_for.device_id(state))?,
         );
         headers.insert(SERIAL_HEADER, HeaderValue::from_static(SERIAL));
 
@@ -728,6 +799,7 @@ impl RemoteV3AnisetteProvider {
         state: &mut AnisetteState,
         gs: Arc<GrandSlam>,
         url: &str,
+        made_for: MadeFor,
     ) -> Result<(), Report> {
         let start_provisioning = gs.get_url("midStartProvisioning")?;
         let end_provisioning = gs.get_url("midFinishProvisioning")?;
@@ -771,7 +843,7 @@ impl RemoteV3AnisetteProvider {
                     ws_stream
                         .send(Message::Text(
                             serde_json::json!({
-                                "identifier": BASE64_STANDARD.encode(state.keychain_identifier),
+                                "identifier": made_for.identifier(state),
                             })
                             .to_string()
                             .into(),
@@ -789,7 +861,7 @@ impl RemoteV3AnisetteProvider {
                         .plist_request(
                             &start_provisioning,
                             &body,
-                            Some(Self::provisioning_headers(state).await?),
+                            Some(Self::provisioning_headers(state, made_for).await?),
                             false,
                         )
                         .await
@@ -822,7 +894,7 @@ impl RemoteV3AnisetteProvider {
                         .plist_request(
                             &end_provisioning,
                             &body,
-                            Some(Self::provisioning_headers(state).await?),
+                            Some(Self::provisioning_headers(state, made_for).await?),
                             false,
                         )
                         .await
@@ -1101,6 +1173,8 @@ mod tests {
         url: String,
         family: Arc<Mutex<u8>>,
         header_requests: Arc<AtomicUsize>,
+        /// The identifiers the requests carried.
+        identifiers: Arc<Mutex<Vec<String>>>,
     }
 
     fn serve(family: u8, advertised: &'static str) -> FakeServer {
@@ -1108,6 +1182,8 @@ mod tests {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let served = Arc::new(Mutex::new(family));
         let header_requests = Arc::new(AtomicUsize::new(0));
+        let identifiers = Arc::new(Mutex::new(Vec::new()));
+        let identifiers_in = identifiers.clone();
         let (family_in, count_in) = (served.clone(), header_requests.clone());
         std::thread::spawn(move || {
             for stream in listener.incoming() {
@@ -1118,6 +1194,7 @@ mod tests {
                 } else {
                     count_in.fetch_add(1, Ordering::SeqCst);
                     let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+                    identifiers_in.lock().unwrap().push(body["identifier"].as_str().unwrap().to_string());
                     let blob = BASE64_STANDARD
                         .decode(body["adi_pb"].as_str().unwrap())
                         .unwrap();
@@ -1153,6 +1230,7 @@ mod tests {
             url,
             family: served,
             header_requests,
+            identifiers,
         }
     }
 
@@ -1500,5 +1578,57 @@ mod tests {
             );
             assert!(provider.cached_client_info().is_some());
         });
+    }
+
+    /// The servers read an identifier as base64 and keep the first 16 bytes,
+    /// so SideStore's digits are another machine than the bytes themselves.
+    #[test]
+    fn an_identity_made_for_sidestore_is_shown_as_sidestore_shows_it() {
+        let state = AnisetteState { keychain_identifier: [0xa7; 16], adi_pb: Some(vec![1]) };
+        let machine = |sent: String| BASE64_STANDARD.decode(sent).unwrap()[..16].to_vec();
+        assert_eq!(machine(MadeFor::Itself.identifier(&state)), [0xa7; 16]);
+        assert_eq!(MadeFor::SideStore.identifier(&state), "a7".repeat(16));
+        assert_ne!(machine(MadeFor::SideStore.identifier(&state)), [0xa7; 16]);
+        assert!(MadeFor::SideStore.device_id(&state).starts_with("A7A7A7A7-"));
+        assert!(MadeFor::Itself.device_id(&state).starts_with("a7a7a7a7-"));
+
+        // One Mac, whichever the server names; none without macOS's library.
+        let own = "<Mac14,2> <Mac OS X;14.6;23G80> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
+        for mac in [own, SIERRA_MAC, JKCOXSON_MAC] {
+            let used = MadeFor::SideStore.client_info(&info(mac, "")).unwrap();
+            assert_eq!((used.client_info.as_str(), used.user_agent.as_str()),
+                       (CURRENT_MAC_CLIENT_INFO, CURRENT_MAC_USER_AGENT));
+        }
+        assert!(MadeFor::SideStore.client_info(&info(WINDOWS_CLIENT_INFO, "")).is_none());
+        assert!(MadeFor::SideStore.client_info(&info(STOCK, "")).is_none());
+        assert_eq!(MadeFor::Itself.client_info(&info(own, "")).unwrap().client_info, own);
+    }
+
+    #[test]
+    fn a_storage_says_which_app_its_identities_are_for() {
+        let storage = Shared(Arc::new(InMemoryStorage::new()));
+        let made_for = || {
+            RemoteV3AnisetteProvider::new("http://127.0.0.1:9", Box::new(storage.clone()), "0".into())
+                .unwrap()
+                .made_for
+        };
+        assert_eq!(made_for(), MadeFor::Itself);
+        storage.store(MADE_FOR_KEY, MadeFor::SIDESTORE).unwrap();
+        assert_eq!(made_for(), MadeFor::SideStore);
+    }
+
+    /// What goes over the wire, through a stored identity.
+    #[test]
+    fn sidestores_digits_are_what_the_server_is_sent() {
+        let storage = Shared(Arc::new(InMemoryStorage::new()));
+        storage.store(MADE_FOR_KEY, MadeFor::SIDESTORE).unwrap();
+        store_identity(&storage, LEGACY_STATE_KEY, b'M');
+        let server = serve(b'M', SIERRA_MAC);
+        run(async {
+            let data = generator(&server.url, &storage).get_anisette_data(no_bag()).await.unwrap();
+            assert_eq!(data.device_unique_identifier, "4D4D4D4D-4D4D-4D4D-4D4D-4D4D4D4D4D4D");
+        });
+        let sent = server.identifiers.lock().unwrap().clone();
+        assert!(!sent.is_empty() && sent.iter().all(|s| *s == "4d".repeat(16)), "{sent:?}");
     }
 }

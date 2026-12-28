@@ -2264,7 +2264,6 @@ let spanishStrings: [String: String] = [
     "Download profile": "Descargar perfil",
     "Downloading the profile": "Descargando el perfil",
     "Expires in %d days": "Caduca en %d días",
-    "Hand over the password too": "Entregar también la contraseña",
     "In the background, iLoader X refreshes the apps with less than 3 days left when iOS lets it, usually while the iPhone charges. Direct Connection or Loopback has to be on then, and iOS doesn't promise when, or whether, it runs.":
         "En segundo plano, iLoader X renueva las apps a las que les quedan menos de 3 días cuando iOS lo permite, normalmente mientras el iPhone se carga. Direct Connection o Loopback tiene que estar activo en ese momento, y iOS no garantiza cuándo, ni si, se ejecuta.",
     "New App ID": "Nuevo App ID",
@@ -2283,8 +2282,26 @@ let spanishStrings: [String: String] = [
     "Registering": "Registrando",
     "Remind me": "Recordármelo",
     "Remind me before apps expire": "Avisarme antes de que caduquen las apps",
-    "SideStore installed with your Apple ID opens already signed in. It gets a token for Apple's developer portal and your certificate, not your password. AltStore and older SideStore builds sign in only with the password: they get it if you turn on the second switch, and ask for it otherwise. A small library added to the store moves all this into its Keychain the first time it opens, then deletes the file it came in. Open the store right after installing it.":
-        "SideStore instalado con tu Apple ID se abre con la sesión ya iniciada. Recibe un token para el portal de desarrollador de Apple y tu certificado, no tu contraseña. AltStore y las versiones antiguas de SideStore solo inician sesión con la contraseña: la reciben si activas el segundo interruptor, y si no la piden. Una pequeña biblioteca añadida a la tienda pasa todo a su llavero la primera vez que se abre y luego elimina el archivo en el que llegó. Abre la tienda justo después de instalarla.",
+    "Hand over the password without asking": "Entregar la contraseña sin preguntar",
+    "SideStore installed with your Apple ID opens already signed in. It gets a sign-in of its own, which Apple sends a code for the first time, and your certificate, not your password. AltStore and older SideStore builds sign in only with the password: you're asked before they get it, unless the second switch is on. A small library added to the store moves all this into its Keychain the first time it opens, then deletes the file it came in. Open the store right after installing it.":
+        "SideStore instalado con tu Apple ID se abre con la sesión ya iniciada. Recibe un inicio de sesión propio, para el que Apple envía un código la primera vez, y tu certificado, no tu contraseña. AltStore y las versiones antiguas de SideStore solo inician sesión con la contraseña: se te pregunta antes de dársela, salvo que el segundo interruptor esté activado. Una pequeña biblioteca añadida a la tienda pasa todo esto a su Llavero la primera vez que se abre y luego borra el archivo en el que llegó. Abre la tienda justo después de instalarla.",
+    "Sign in for %@?": "¿Iniciar sesión para %@?",
+    "%@ can't use iLoader X's own sign-in, so it needs one of its own to open signed in. Apple sends a code, and it's asked for only this once. Without it, the app is installed all the same and asks for your Apple ID when it opens.":
+        "%@ no puede usar el inicio de sesión de iLoader X, así que necesita uno propio para abrirse con la sesión iniciada. Apple envía un código, y solo se pide esta vez. Sin él, la app se instala igualmente y pide tu Apple ID al abrirse.",
+    "Sign in for %@": "Iniciar sesión para %@",
+    "Not now": "Ahora no",
+    "Open %@ signed in?": "¿Abrir %@ con la sesión iniciada?",
+    "%@ signs in only with your Apple ID's password. iLoader X can put it in its Keychain, where %@ would keep it anyway.":
+        "%@ solo inicia sesión con la contraseña de tu Apple ID. iLoader X puede ponerla en su Llavero, donde %@ la guardaría de todos modos.",
+    "Hand it over": "Entregarla",
+    "It asks for it itself": "La pide por su cuenta",
+    "Open iLoader X to answer.": "Abre iLoader X para responder.",
+    "Open AltStore from your Home Screen: it signs in with your Apple ID by itself.":
+        "Abre AltStore desde la pantalla de inicio: inicia sesión solo con tu Apple ID.",
+    "SideStore has an Account.sideconf you exported, and asks for its file password. Delete it in the Files app to stop that.":
+        "SideStore tiene un Account.sideconf que exportaste y pide la contraseña del archivo. Bórralo en la app Archivos para que deje de hacerlo.",
+    "iLoader X couldn't sign in for %@ (%@), so it asks for your Apple ID when it opens. Install it again to try once more.":
+        "iLoader X no pudo iniciar sesión para %@ (%@), así que pide tu Apple ID al abrirse. Instálalo de nuevo para volver a intentarlo.",
     "That isn't a UDID. It's 40 letters and digits, or 8 and 16 with a dash between them.":
         "Eso no es un UDID. Tiene 40 letras y números, o 8 y 16 separados por un guion.",
     "That isn't an identifier. It's two or more parts with dots between them, such as com.example.app, in letters, digits and dashes.":

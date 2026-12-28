@@ -339,12 +339,12 @@ struct SettingsView: View {
         Section {
             Toggle(L("Open them signed in"), isOn: $signsIntoStores)
             if signsIntoStores {
-                Toggle(L("Hand over the password too"), isOn: $handsStoresPassword)
+                Toggle(L("Hand over the password without asking"), isOn: $handsStoresPassword)
             }
         } header: {
             Text(verbatim: "SideStore, AltStore")
         } footer: {
-            Text(L("SideStore installed with your Apple ID opens already signed in. It gets a token for Apple's developer portal and your certificate, not your password. AltStore and older SideStore builds sign in only with the password: they get it if you turn on the second switch, and ask for it otherwise. A small library added to the store moves all this into its Keychain the first time it opens, then deletes the file it came in. Open the store right after installing it."))
+            Text(L("SideStore installed with your Apple ID opens already signed in. It gets a sign-in of its own, which Apple sends a code for the first time, and your certificate, not your password. AltStore and older SideStore builds sign in only with the password: you're asked before they get it, unless the second switch is on. A small library added to the store moves all this into its Keychain the first time it opens, then deletes the file it came in. Open the store right after installing it."))
         }
     }
 

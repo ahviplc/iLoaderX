@@ -1716,6 +1716,14 @@ final class SideBySideManager: ObservableObject {
             self.handOffAnisette(bundleID: bundleID, appName: appName, home: home)
             if let certificate {
                 self.handOffCertificate(certificate, bundleID: bundleID, appName: appName, home: home)
+            } else {
+                // One left from an earlier install would have it ask for a file
+                // password at every launch, and none opens it.
+                let old = home.documentsPrefix + "Account.sideconf"
+                if (try? self.connection.removeFile(inBundleID: bundleID, remoteRelativePath: old,
+                                                    where: StoreSignIn.isPlainAccountFile)) == true {
+                    self.engine.log("Deleted an old /Documents/\(old) from \(appName) on their iPhone: this build can't import it.")
+                }
             }
         }
     }

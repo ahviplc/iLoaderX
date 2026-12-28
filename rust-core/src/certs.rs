@@ -140,7 +140,7 @@ pub unsafe fn cert_signin(
                 &password,
                 &anisette_url,
                 Path::new(&storage_dir),
-                true,
+                apple_session::Keep::Session,
                 twofa,
                 "Certs",
             )

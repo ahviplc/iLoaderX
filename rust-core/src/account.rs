@@ -171,19 +171,25 @@ impl SignSession {
         if is_this_device(&self.anisette_url) {
             return Err(ON_DEVICE_ANISETTE.into());
         }
-        let key = state_key_for(storage, &self.anisette_url);
-        let raw = storage
-            .retrieve_data(&key)
-            .map_err(|e| format!("could not read the anisette state: {e}"))?
-            .ok_or("no anisette state stored yet — sign in first")?;
-        let state: AnisetteState = plist::from_bytes(&raw)
-            .map_err(|e| format!("could not parse the anisette state: {e}"))?;
-        let adi_pb = state
-            .adi_pb
-            .clone()
-            .ok_or("this device hasn't been provisioned with the anisette server yet")?;
-        Ok((state, adi_pb))
+        identity_with(storage, &self.anisette_url)
     }
+}
+
+/// The provisioned anisette identity in `storage` that signs in with the
+/// server at `url`.
+pub(crate) fn identity_with(storage: &FsStorage, url: &str) -> Result<(AnisetteState, Vec<u8>), String> {
+    let key = state_key_for(storage, url);
+    let raw = storage
+        .retrieve_data(&key)
+        .map_err(|e| format!("could not read the anisette state: {e}"))?
+        .ok_or("no anisette state stored yet — sign in first")?;
+    let state: AnisetteState = plist::from_bytes(&raw)
+        .map_err(|e| format!("could not parse the anisette state: {e}"))?;
+    let adi_pb = state
+        .adi_pb
+        .clone()
+        .ok_or("this device hasn't been provisioned with the anisette server yet")?;
+    Ok((state, adi_pb))
 }
 
 // Used only through its own runtime, serialized by Swift on one queue.
@@ -194,7 +200,7 @@ pub(crate) struct TwoFaCtx(pub(crate) *mut c_void);
 unsafe impl Send for TwoFaCtx {}
 unsafe impl Sync for TwoFaCtx {}
 
-unsafe fn opt(p: *const c_char, default: &str) -> String {
+pub(crate) unsafe fn opt(p: *const c_char, default: &str) -> String {
     if p.is_null() {
         return default.to_string();
     }
@@ -320,7 +326,7 @@ pub unsafe fn apple_signin(
                 &password,
                 &anisette_url,
                 Path::new(&storage_dir),
-                remember_session != 0,
+                (remember_session != 0).into(),
                 twofa,
                 "Apple ID",
             )
@@ -653,19 +659,13 @@ pub unsafe fn account_config(
 }
 
 /// What a SideStore or AltStore needs to open signed in (`SignInCourier`,
-/// `ios-app/StoreSignIn.swift`): the account and team its database lists, the
-/// token and the anisette identity it was issued to, and the certificate. No
-/// password: AltStore's, which has no other way in, is Swift's to add.
+/// `ios-app/StoreSignIn.swift`), besides what it signs in with: the account and
+/// team its database lists, and the certificate. The token comes from a sign-in
+/// of the store's own (`store_login.rs`), as this session's works only here;
+/// AltStore's password, which has no other way in, is Swift's to add.
 #[derive(Serialize)]
 struct StoreSignIn {
     email: String,
-    adsid: String,
-    token: String,
-    /// Unix seconds of the token's expiry as Apple stated it; 0 if it gave none.
-    token_expires: u64,
-    /// As SideStore keeps them: base64 of the 16 bytes, and of the `adi.pb`.
-    anisette_identifier: String,
-    anisette_adi_pb: String,
     /// The signing certificate as a PKCS#12 archive in base64, and its
     /// password; both empty when there's none to hand over.
     certificate: String,
@@ -730,15 +730,6 @@ pub unsafe fn store_signin(
 
     let result = catch_unwind(AssertUnwindSafe(|| {
         let storage = FsStorage::new(session.storage_dir.clone());
-        // Without an identity to hand on, Swift can still hand the password to
-        // a store that signs in with it.
-        let (identifier, adi_pb) = if is_this_device(&session.anisette_url) {
-            Default::default()
-        } else {
-            let (state, adi_pb) = session.anisette_state(&storage)?;
-            (BASE64_STANDARD.encode(state.keychain_identifier), BASE64_STANDARD.encode(adi_pb))
-        };
-
         session.rt.block_on(async {
             let team = session
                 .sideloader
@@ -775,13 +766,7 @@ pub unsafe fn store_signin(
                     }
                 };
 
-            let token = dev.token();
             serde_json::to_string(&StoreSignIn {
-                adsid: dev.adsid().to_string(),
-                token: token.token.clone(),
-                token_expires: apple_session::stated_expiry(token.expiry).unwrap_or(0),
-                anisette_identifier: identifier,
-                anisette_adi_pb: adi_pb,
                 certificate,
                 certificate_password,
                 account: store_account(developer.as_ref(), &team.team_id),

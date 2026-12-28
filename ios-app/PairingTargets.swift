@@ -482,6 +482,16 @@ enum MadeiraSigningHandoff {
         return (try? JSONSerialization.data(withJSONObject: fields)).flatMap { String(data: $0, encoding: .utf8) }
     }
 
+    /// That JSON for a sign-in of Madeira's own (`StoreSignIn.Own`), on `team`.
+    static func account(_ own: StoreSignIn.Own, team: String, servers: [String]) -> String? {
+        let fields: [String: Any] = [
+            "team_id": team, "adsid": own.adsid, "token": own.token, "token_expires": own.token_expires,
+            "anisette_identifier": own.anisette_identifier, "anisette_adi_pb": own.anisette_adi_pb,
+            "anisette_servers": servers,
+        ]
+        return (try? JSONSerialization.data(withJSONObject: fields)).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
     /// The hand-over as Madeira decodes it (its `SigningAccount`), from the JSON
     /// `adding(anisetteServers:to:)` returns. Nil unless everything Madeira
     /// checks for is there, such as an identity of 16 bytes. Madeira refuses an
@@ -845,7 +855,11 @@ enum SideStoreAnisetteHandoff {
     /// Anything else (none saved, so SideStore's default; a Windows PC or an
     /// Android phone, as guides for -80045 had people save; a Mac spelled
     /// `macOS`, or older than macOS 10.13) becomes `clientInfo`.
-    static func applySettings(to prefs: inout [String: Any]) -> [String] {
+    ///
+    /// `made`: the server of the sign-in it's handed (`StoreSignIn.Own`). Its
+    /// token works with that identity alone, made there and as `clientInfo`'s
+    /// Mac, so both are set whatever was picked before.
+    static func applySettings(to prefs: inout [String: Any], madeWith made: String? = nil) -> [String] {
         var changes: [String] = []
         if prefs["useOnDeviceAnisette"] as? Bool != false {
             prefs["useOnDeviceAnisette"] = false
@@ -857,12 +871,19 @@ enum SideStoreAnisetteHandoff {
         }
         let picked = (prefs["menuAnisetteURL"] as? String) ?? ""
         let pickedHost = URL(string: picked)?.host?.lowercased() ?? ""
-        if !AnisetteServer.macADIHosts.contains(pickedHost),
+        if let made {
+            if picked != made {
+                prefs["menuAnisetteURL"] = made
+                changes.append("server \(made), the one its sign-in was made with")
+            }
+        } else if !AnisetteServer.macADIHosts.contains(pickedHost),
            !AnisetteServer.newerMacADIHosts.contains(pickedHost) {
             prefs["menuAnisetteURL"] = server
             changes.append("server “SideStore (New)”")
         }
-        if !keepsClientInfo(prefs["customAnisetteClientInfo"] as? String ?? "") {
+        let saved = prefs["customAnisetteClientInfo"] as? String ?? ""
+        let savedAgent = prefs["customAnisetteUserAgent"] as? String ?? ""
+        if made == nil ? !keepsClientInfo(saved) : (saved != clientInfo || savedAgent != userAgent) {
             prefs["customAnisetteClientInfo"] = clientInfo
             prefs["customAnisetteUserAgent"] = userAgent
             changes.append("client info macOS 26.6, spelled “Mac OS X”")

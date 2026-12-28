@@ -340,7 +340,7 @@ struct RootView: View {
             engine.isRunning ? .attention : nil
         // Waiting on the user: a code to type, steps to follow, a go-ahead.
         case .install(.pairingCode), .install(.liveContainerImport), .install(.appIDCost),
-             .install(.extensionsRefused),
+             .install(.extensionsRefused), .install(.store),
              .install(.vpnSwitch), .install(.link), .pairing(.pairingCode), .pairing(.pairInSettings):
             .attention
         }
@@ -385,7 +385,8 @@ struct RootView: View {
         case .install(.liveContainerImport):
             .installFinished
         // Up on its own, waiting for the go-ahead to sign, or to act on a link.
-        case .install(.appIDCost), .install(.extensionsRefused), .install(.vpnSwitch), .install(.link):
+        case .install(.appIDCost), .install(.extensionsRefused), .install(.store), .install(.vpnSwitch),
+             .install(.link):
             nil
         case .pairing(.pairingCode), .pairing(.pairInSettings):
             .pairingPage

@@ -143,6 +143,7 @@ final class InstallActivity {
             _ = engine.teamQuestion
             _ = engine.appIDCost
             _ = engine.extensionRefusal
+            _ = engine.storeQuestion
             _ = engine.vpnSwitchPrompt
             _ = engine.guide
         } onChange: {
@@ -304,6 +305,14 @@ final class InstallActivity {
         }
         if engine.attention.isHeld {
             return (L("Tap Trust"), L("Unlock this iPhone and tap Trust when it asks."), "hand.tap.fill")
+        }
+        if let question = engine.storeQuestion {
+            switch question {
+            case .signIn(let app):
+                return (L("Sign in for %@?", app), L("Open iLoader X to answer."), "person.badge.key.fill")
+            case .password(let app):
+                return (L("Open %@ signed in?", app), L("Open iLoader X to answer."), "person.badge.key.fill")
+            }
         }
         if engine.vpnSwitchPrompt {
             return (L("Switch to your VPN"), L("Turn on your own VPN, then open iLoader X and tap Continue."),

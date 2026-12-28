@@ -27,11 +27,13 @@ struct StoreSignInTests {
     }
 
     private let signIn = StoreSignIn.SignIn(
-        email: "someone@example.com", adsid: "adsid", token: "token", token_expires: 0,
-        anisette_identifier: "identifier", anisette_adi_pb: "adi",
+        email: "someone@example.com",
         certificate: Data("p12".utf8).base64EncodedString(), certificate_password: "machine",
         account: .init(identifier: "person", first_name: "Some", last_name: "One"),
         team: .init(identifier: "TEAM123456", name: "Some One", type: 1))
+
+    private let own = StoreSignIn.Own(server: "https://new.ani.sidestore.io", adsid: "adsid", token: "token",
+                                      token_expires: 0, anisette_identifier: "identifier", anisette_adi_pb: "adi")
 
     // MARK: Which store
 
@@ -39,8 +41,7 @@ struct StoreSignInTests {
     func stores() throws {
         let side = try bundle("Side.app", id: "com.SideStore.SideStore", binary: "…appleIDXcodeToken…")
         #expect(StoreSignIn.store(inAppAt: side)?.kind == .sideStore)
-        #expect(StoreSignIn.store(inAppAt: side, tokenTravels: true)?.takesToken == true)
-        #expect(StoreSignIn.store(inAppAt: side, tokenTravels: false)?.takesToken == false)
+        #expect(StoreSignIn.store(inAppAt: side)?.takesToken == true)
         #expect(StoreSignIn.store(inAppAt: side)?.notePath == "Library/Preferences/signin-courier.plist")
 
         let old = try bundle("Old.app", id: "com.SideStore.SideStore.TEAM123456", binary: "…appleIDPassword…")
@@ -72,20 +73,47 @@ struct StoreSignInTests {
     @Test("A store that takes the token is never given the password")
     func tokenOnly() throws {
         let note = try #require(StoreSignIn.note(for: store(.sideStore, takesToken: true), signIn: signIn,
-                                                 password: "secret", udid: "udid", ios: "27.0"))
+                                                 own: own, password: "secret", udid: "udid", ios: "27.0"))
         let keychain = try #require(note["keychain"] as? [String: Any])
         #expect(keychain["appleIDPassword"] == nil)
         #expect(keychain["appleIDXcodeToken"] as? String == "token")
         #expect(keychain["signingCertificate"] as? Data == Data("p12".utf8))
         #expect((note["defaults"] as? [String: Any])?["activeAppsLimit"] as? Int == 3)
+        #expect(keychain["identifier"] as? String == "identifier")
         #expect(PropertyListSerialization.propertyList(note, isValidFor: .binary))
+        // iLoader X's own isn't one it could use, so there's nothing without.
+        #expect(StoreSignIn.note(for: store(.sideStore, takesToken: true), signIn: signIn,
+                                 own: nil, password: "secret", udid: "udid", ios: "27.0") == nil)
+    }
+
+    @Test("The sign-in made for the store is read as rust-core writes it")
+    func ownSignIn() throws {
+        let json = #"{"server":"https://a","adsid":"x","token":"t","token_expires":1800000000,"anisette_identifier":"i","anisette_adi_pb":"p"}"#
+        let own = try JSONDecoder().decode(StoreSignIn.Own.self, from: Data(json.utf8))
+        #expect(own.isWhole)
+        #expect(own.token_expires == 1_800_000_000)
+        let empty = try JSONDecoder().decode(StoreSignIn.Own.self, from: Data(json.replacingOccurrences(of: #""t""#, with: #""""#).utf8))
+        #expect(!empty.isWhole)
+    }
+
+    @Test("Only a plain Account.sideconf goes: an encrypted one is the user's export")
+    func oldAccountFile() {
+        #expect(StoreSignIn.isPlainAccountFile(Data(#"{"version":"2.0","email":"a@b.c"}"#.utf8)))
+        #expect(!StoreSignIn.isPlainAccountFile(Data([0x53, 0x61, 0x6C, 0x74, 0x00, 0xFF])))
+        #expect(!StoreSignIn.isPlainAccountFile(Data()))
+    }
+
+    @Test("Answers about the account end the store's sign-in, others go on to the next server")
+    func endingFailures() {
+        #expect(Engine.endsStoreSignIn("login failed: -20101"))
+        #expect(!Engine.endsStoreSignIn("anisette provider: timed out"))
     }
 
     @Test("A store that signs in with the password gets nothing without it")
     func passwordStores() throws {
         let alt = store(.altStore, takesToken: false)
-        #expect(StoreSignIn.note(for: alt, signIn: signIn, password: nil, udid: nil, ios: nil) == nil)
-        let note = try #require(StoreSignIn.note(for: alt, signIn: signIn, password: "secret", udid: nil, ios: nil))
+        #expect(StoreSignIn.note(for: alt, signIn: signIn, own: own, password: nil, udid: nil, ios: nil) == nil)
+        let note = try #require(StoreSignIn.note(for: alt, signIn: signIn, own: nil, password: "secret", udid: nil, ios: nil))
         let keychain = try #require(note["keychain"] as? [String: Any])
         #expect(keychain["appleIDPassword"] as? String == "secret")
         #expect(keychain["appleIDXcodeToken"] == nil)
@@ -146,7 +174,7 @@ struct StoreSignInTests {
 
     private func writeNote(_ change: (inout [String: Any]) -> Void = { _ in }) throws -> URL {
         var note = try #require(StoreSignIn.note(for: store(.sideStore, takesToken: true), signIn: signIn,
-                                                 password: nil, udid: "udid", ios: "27.0"))
+                                                 own: own, password: nil, udid: "udid", ios: "27.0"))
         change(&note)
         let url = folder.appendingPathComponent("signin-courier.plist")
         try PropertyListSerialization.data(fromPropertyList: note, format: .binary, options: 0).write(to: url)

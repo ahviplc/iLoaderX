@@ -2212,7 +2212,6 @@ let koreanStrings: [String: String] = [
     "Download profile": "프로파일 다운로드",
     "Downloading the profile": "프로파일 다운로드 중",
     "Expires in %d days": "%d일 후 만료",
-    "Hand over the password too": "암호도 전달",
     "In the background, iLoader X refreshes the apps with less than 3 days left when iOS lets it, usually while the iPhone charges. Direct Connection or Loopback has to be on then, and iOS doesn't promise when, or whether, it runs.":
         "백그라운드에서 iLoader X는 iOS가 허용할 때, 보통 iPhone이 충전 중일 때 3일 미만 남은 앱을 새로 고칩니다. 그때 Direct Connection 또는 Loopback이 켜져 있어야 하며, iOS는 언제 실행될지, 실행될지 여부도 보장하지 않습니다.",
     "New App ID": "새 App ID",
@@ -2231,8 +2230,26 @@ let koreanStrings: [String: String] = [
     "Registering": "등록 중",
     "Remind me": "알림 시점",
     "Remind me before apps expire": "앱이 만료되기 전에 알림",
-    "SideStore installed with your Apple ID opens already signed in. It gets a token for Apple's developer portal and your certificate, not your password. AltStore and older SideStore builds sign in only with the password: they get it if you turn on the second switch, and ask for it otherwise. A small library added to the store moves all this into its Keychain the first time it opens, then deletes the file it came in. Open the store right after installing it.":
-        "사용자의 Apple ID로 설치한 SideStore는 로그인된 상태로 열립니다. 암호가 아니라 Apple 개발자 포털용 토큰과 인증서를 받습니다. AltStore와 이전 SideStore 버전은 암호로만 로그인합니다. 두 번째 스위치를 켜면 암호를 받고, 그렇지 않으면 직접 묻습니다. 스토어에 추가된 작은 라이브러리가 처음 열릴 때 이 모든 것을 스토어의 키체인으로 옮긴 다음 전달에 쓰인 파일을 삭제합니다. 설치한 직후 스토어를 여세요.",
+    "Hand over the password without asking": "묻지 않고 암호 전달",
+    "SideStore installed with your Apple ID opens already signed in. It gets a sign-in of its own, which Apple sends a code for the first time, and your certificate, not your password. AltStore and older SideStore builds sign in only with the password: you're asked before they get it, unless the second switch is on. A small library added to the store moves all this into its Keychain the first time it opens, then deletes the file it came in. Open the store right after installing it.":
+        "내 Apple ID로 설치한 SideStore는 이미 로그인된 상태로 열립니다. SideStore 전용 로그인(처음 한 번 Apple이 코드를 보냄)과 인증서를 받으며, 암호는 받지 않습니다. AltStore와 이전 SideStore 빌드는 암호로만 로그인합니다. 두 번째 스위치가 꺼져 있으면 전달하기 전에 묻습니다. 스토어에 추가된 작은 라이브러리가 처음 열릴 때 이 모든 것을 스토어의 키체인으로 옮긴 다음, 담겨 온 파일을 삭제합니다. 설치한 직후에 스토어를 여세요.",
+    "Sign in for %@?": "%@용으로 로그인할까요?",
+    "%@ can't use iLoader X's own sign-in, so it needs one of its own to open signed in. Apple sends a code, and it's asked for only this once. Without it, the app is installed all the same and asks for your Apple ID when it opens.":
+        "%@은(는) iLoader X의 로그인을 사용할 수 없으므로, 로그인된 상태로 열리려면 전용 로그인이 필요합니다. Apple이 코드를 보내며 이번 한 번만 묻습니다. 하지 않아도 앱은 설치되고, 열 때 Apple ID를 묻습니다.",
+    "Sign in for %@": "%@용으로 로그인",
+    "Not now": "나중에",
+    "Open %@ signed in?": "%@을(를) 로그인된 상태로 열까요?",
+    "%@ signs in only with your Apple ID's password. iLoader X can put it in its Keychain, where %@ would keep it anyway.":
+        "%@은(는) Apple ID 암호로만 로그인합니다. iLoader X가 암호를 앱의 키체인에 넣을 수 있으며, %@은(는) 어차피 그곳에 보관합니다.",
+    "Hand it over": "전달",
+    "It asks for it itself": "앱이 직접 묻기",
+    "Open iLoader X to answer.": "답하려면 iLoader X를 여세요.",
+    "Open AltStore from your Home Screen: it signs in with your Apple ID by itself.":
+        "홈 화면에서 AltStore를 여세요. Apple ID로 알아서 로그인합니다.",
+    "SideStore has an Account.sideconf you exported, and asks for its file password. Delete it in the Files app to stop that.":
+        "SideStore에 직접 내보낸 Account.sideconf가 있어 파일 암호를 묻습니다. 묻지 않게 하려면 파일 앱에서 삭제하세요.",
+    "iLoader X couldn't sign in for %@ (%@), so it asks for your Apple ID when it opens. Install it again to try once more.":
+        "iLoader X가 %@용으로 로그인하지 못했습니다(%@). 그래서 열 때 Apple ID를 묻습니다. 다시 시도하려면 다시 설치하세요.",
     "That isn't a UDID. It's 40 letters and digits, or 8 and 16 with a dash between them.":
         "UDID가 아닙니다. 영문자와 숫자 40자이거나, 하이픈으로 구분된 8자와 16자입니다.",
     "That isn't an identifier. It's two or more parts with dots between them, such as com.example.app, in letters, digits and dashes.":

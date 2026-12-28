@@ -11,6 +11,8 @@ enum AppleSignInPurpose {
     case entitlements
     /// Signing in for someone else's iPhone, often with their Apple ID.
     case sideBySide
+    /// A store's own (`Engine.storeSignIn`), while it's being installed.
+    case store
 
     var name: String {
         switch self {
@@ -19,6 +21,7 @@ enum AppleSignInPurpose {
         case .certificates: "Certificates"
         case .entitlements: "Entitlements"
         case .sideBySide:   "Side by Side"
+        case .store:        "The store's sign-in"
         }
     }
 }

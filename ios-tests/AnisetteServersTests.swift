@@ -182,6 +182,29 @@ struct AnisetteServerTests {
         }
     }
 
+    @Test("A SideStore handed a sign-in is kept to the server and the Mac it was made with")
+    func sideStoreOwnSignIn() {
+        let handoff = SideStoreAnisetteHandoff.self
+        var prefs: [String: Any] = [
+            "useOnDeviceAnisette": false, "disableAnisetteRotation": true, "menuAnisetteURL": jkcoxsonMac,
+            "customAnisetteClientInfo": "<MacBookPro14,1> <Mac OS X;10.13.6;17G66> <com.apple.AuthKit/1 (com.apple.akd/1.0)>",
+            "customAnisetteUserAgent": "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0",
+        ]
+        #expect(handoff.applySettings(to: &prefs, madeWith: sideStoreNew).count == 2)
+        #expect(prefs["menuAnisetteURL"] as? String == sideStoreNew)
+        #expect(prefs["customAnisetteClientInfo"] as? String == handoff.clientInfo)
+        #expect(prefs["customAnisetteUserAgent"] as? String == handoff.userAgent)
+        #expect(handoff.applySettings(to: &prefs, madeWith: sideStoreNew).isEmpty)
+    }
+
+    @Test("A store signs in through SideStore's own list only")
+    func storeServers() {
+        let servers = AnisetteServer.forStores(in: AnisetteServer.bundledDefaults)
+        #expect(Array(servers.prefix(2)) == ["https://new.ani.sidestore.io", "https://mac-ani.jkcoxson.com"])
+        #expect(Set(servers).count == servers.count)
+        for extra in AnisetteServer.extras { #expect(!servers.contains(extra.address)) }
+    }
+
     @Test("SideStore is given a Mac that says “Mac OS X” unless it has a working one")
     func sideStoreClientInfo() {
         let handoff = SideStoreAnisetteHandoff.self

@@ -503,16 +503,39 @@ int32_t si_signing_account(SignSession *session,
                            char **out_error);
 
 // What a SideStore or AltStore this session has just signed needs to open
-// signed in: *out_json is {email, adsid, token, token_expires,
-// anisette_identifier, anisette_adi_pb, certificate, certificate_password,
-// account: {identifier, first_name, last_name}, team: {identifier, name, type}},
-// the anisette fields and the certificate (PKCS#12) in base64, the certificate
-// "" when there's none to hand over, type as AltSign numbers it (1 free,
-// 2 individual, 3 organization, 0 unknown). Holds secrets, but not the
-// password. BLOCKS. Free with si_string_free.
+// signed in, besides what it signs in with (si_store_account): *out_json is
+// {email, certificate, certificate_password, account: {identifier, first_name,
+// last_name}, team: {identifier, name, type}}, the certificate (PKCS#12) in
+// base64, "" when there's none to hand over, type as AltSign numbers it (1
+// free, 2 individual, 3 organization, 0 unknown). Holds the certificate's
+// private key. BLOCKS. Free with si_string_free.
 int32_t si_store_signin(SignSession *session,
                         char **out_json,
                         char **out_error);
+
+// The sign-in an app installed goes on with by itself: the same Apple ID,
+// signed in once more with an anisette identity made the way that app shows it,
+// since a token works with the identity it was issued to alone. Kept in a
+// folder of its own in `storage_dir`. `store` is "sidestore" (LiveContainer's
+// too) or "madeira". A kept one with a day left at least is handed over without
+// signing in; `password` NULL/"" asks for that alone, and `anisette_url` NULL/""
+// is the server it was made with. A new one is signed in to through
+// `anisette_url`, which has to run Apple's macOS library for SideStore, with
+// the 2FA callback as for si_apple_signin; si_signin_stop ends it. BLOCKS. On
+// success *out_json is {server, adsid, token, token_expires,
+// anisette_identifier, anisette_adi_pb}, the last two in base64: secrets, but
+// no password. Returns 0; 3 when no password was given and none is kept; 4 when
+// the kept one has ended or is about to; non-zero otherwise (*out_error set).
+// Free strings with si_string_free.
+int32_t si_store_account(const char *store,
+                         const char *apple_id,
+                         const char *password,
+                         const char *anisette_url,
+                         const char *storage_dir,
+                         SITwoFactorCb twofa_cb,
+                         void *ctx,
+                         char **out_json,
+                         char **out_error);
 
 // Build the Account.sideconf payload SideStore imports on launch (Apple ID,
 // signing certificate as an encrypted p12, and the anisette identity). BLOCKS.
@@ -563,8 +586,9 @@ int32_t si_quick_profiles(SignSession *session,
 void si_sign_session_free(SignSession *session);
 
 // Forget the developer session saved for `apple_id` in `storage_dir`, so its
-// next sign-in logs in to Apple again. Call when the account is removed or its
-// password changes. Returns 1 if one was saved, 0 otherwise.
+// next sign-in logs in to Apple again, and with it those kept for the
+// stores (si_store_account). Call when the account is removed or its password
+// changes. Returns 1 if one was saved, 0 otherwise.
 int32_t si_forget_apple_session(const char *storage_dir, const char *apple_id);
 
 // ---------------------------------------------------------------------------

@@ -647,13 +647,22 @@ Compared with SideInstaller 2.7.2 (`8779c7e`), as its licence asks:
   adds a small library of its own to the store it installs, SignInCourier (`signin-courier/`, source
   and build script; the built one is `ios-app/SignInCourier.bin`), and leaves a note in the store's
   container. When the store first opens, the library moves the note into the store's Keychain, marks
-  the account active in its database and deletes the note. SideStore gets the developer-portal token,
-  the anisette identity and the certificate, **not the password**. AltStore, and SideStore builds that
-  don't keep tokens, sign in with the password only, and get it only with “Hand over the password
-  too”, which is off. The note holds these secrets until the store is opened, and is thrown away
+  the account active in its database and deletes the note. SideStore, alone or inside LiveContainer, gets
+  a developer-portal token, the anisette identity it was issued to and the certificate, **not the
+  password**. AltStore, and SideStore builds that don't keep tokens, sign in with the password only:
+  iLoader X asks before handing it over, or doesn't with “Hand over the password without asking”. The note holds these secrets until the store is opened, and is thrown away
   unread after 7 days; for SideStore inside LiveContainer it lies in LiveContainer's Documents, which
   the Files app shows. Not done with an imported certificate, nor for a store signed in with another
   Apple ID (`ios-app/StoreSignIn.swift`).
+- **The store gets a sign-in of its own** (1.8.2). Until 1.8.1 it was handed iLoader X's, which SideStore 0.7.0 can't
+  use: a token works only with the anisette identity it was issued to, one made on this iPhone works in no other app,
+  and SideStore sends a server the identity in another form, which makes it another device. Now the install says so
+  (**Sign in for SideStore?**), signs in once more through a server on SideStore's list, with an identity made the way
+  SideStore shows it, and sets SideStore to that server. Apple sends one more code, the first time only; the next
+  installs use the same sign-in while it has a day left. Answer **Not now**, or let it fail, and the app is installed
+  all the same and asks for the Apple ID. Madeira gets one too, when anisette is made on this iPhone. An old, plain
+  `Account.sideconf`, for which newer SideStore builds ask a “File Password” at every launch, is deleted
+  (`Engine.storeSignIn`, `rust-core/src/store_login.rs`). **Not run on an iPhone yet.**
 - **Anisette made on this iPhone** (1.8.1, Settings › Anisette Server and Tools › Developer
   portal, off by default): the data Apple asks a Mac for at sign-in, made by **macOS's own ADI daemon**
   instead of a server. iLoader X downloads it from Apple's servers, out of a macOS installer's recovery
@@ -839,6 +848,9 @@ Not published as a release yet: it's the source on branch `xtools`, and hasn't r
 
 - **Sign-in Apple takes the first time**: a new anisette identity is made with a serial number shaped like a Mac's, as
   iloader found, and Apple no longer answers -29004.
+- **SideStore opens signed in for real**, inside LiveContainer too: it gets a sign-in of its own, as it can't use
+  iLoader X's. AltStore's password is asked about before it's handed over, and the old `Account.sideconf` that made
+  SideStore ask for a “File Password” at every launch is deleted.
 - **JIT inside LiveContainer** (Tools › JIT, and Shortcuts), and **Auto** picks the mode from the app's own code.
 - **Extensions and App IDs** under Customize: leave out every extension, give each its own App ID, or sign as an App ID the
   team has already. When iOS refuses an app because of its extensions, the install asks what to do and goes on.

@@ -266,6 +266,24 @@ extension AnisetteServer {
         return out
     }
 
+    /// The servers a store's own sign-in goes through (`Engine.storeSignIn`),
+    /// those that answer best first. SideStore asks only servers on its own
+    /// list, and Apple takes a sign-in only from macOS's library: these are
+    /// `servers`' own, without `extras`. The last three moved to that library
+    /// after Apple refused the other one, and may move again; isideload passes
+    /// over one that isn't on it now.
+    static func forStores(in servers: [AnisetteServer]) -> [String] {
+        let listed = servers.map(\.address).filter { address in
+            let kind = library(of: address, in: servers)
+            return (kind == .mac || kind == .newerMac)
+                && !extras.contains { normalized($0.address) == normalized(address) }
+        }
+        var seen = Set<String>()
+        return (["https://new.ani.sidestore.io", "https://mac-ani.jkcoxson.com"] + listed
+                + ["https://ani.sidestore.io", "https://ani.sidestore.app", "https://ani.sidestore.zip"])
+            .filter { seen.insert(normalized($0)).inserted }
+    }
+
     /// Servers that failed a sign-in by themselves lately, kept across launches
     /// so Auto tries them after the others of their group (`candidates`).
     /// A failure is forgotten when the server next signs in, or after `window`.

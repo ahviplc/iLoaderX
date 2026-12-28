@@ -2243,11 +2243,29 @@ final class DeviceConnection {
         let remotePath = "/\(containerPath)"
         let reachingLibrary = !containerPath.hasPrefix("Documents/")
         try withAppContainer(bundleID, reachingLibrary: reachingLibrary) { afc in
-            if let error = ffiError(remotePath.withCString { afc_remove_path(afc, $0) },
-                                    "afc_remove_path(\(remotePath)) failed") {
-                // AFC error 106, sub-code 8: ObjectNotFound.
-                guard error.code == 106 && error.subCode == 8 else { throw error }
-            }
+            try removeIfPresent(afc, remotePath: remotePath)
+        }
+    }
+
+    private func removeIfPresent(_ afc: OpaquePointer, remotePath: String) throws {
+        if let error = ffiError(remotePath.withCString { afc_remove_path(afc, $0) },
+                                "afc_remove_path(\(remotePath)) failed") {
+            // AFC error 106, sub-code 8: ObjectNotFound.
+            guard error.code == 106 && error.subCode == 8 else { throw error }
+        }
+    }
+
+    /// Deletes the file at `remoteRelativePath` in `bundleID`'s Documents if
+    /// `isUnwanted` says so of what's in it. True when it's gone, false when it
+    /// stays, nil when there was none.
+    func removeFile(inBundleID bundleID: String, remoteRelativePath: String,
+                    where isUnwanted: (Data) -> Bool) throws -> Bool? {
+        let remotePath = "/Documents/\(remoteRelativePath)"
+        return try withAppContainer(bundleID, reachingLibrary: false) { afc -> Bool? in
+            guard let data = try readIfPresent(afc, remotePath: remotePath), !data.isEmpty else { return nil }
+            guard isUnwanted(data) else { return false }
+            try removeIfPresent(afc, remotePath: remotePath)
+            return true
         }
     }
 

@@ -1161,6 +1161,18 @@ gets -20970 both times. Tests: `an_identity_is_made_with_a_macs_serial_number`,
 `a_refused_identity_is_replaced_until_apple_takes_one`, and, against Apple,
 `cargo test -- --ignored a_sign_in_against_apple` (under 5 s; it took minutes).
 
+## An identity made for another app (iLoader X)
+
+`src/anisette/remote_v3/mod.rs` (`MadeFor`, `MADE_FOR_KEY`), 2026-12-28. A storage whose `anisette_made_for` says
+`sidestore` holds identities SideStore goes on with by itself, so they're shown to the servers and to Apple as
+SideStore 0.7.0 (SideSign) shows them: the identifier as 32 hexadecimal digits instead of base64, which the servers
+read as base64 all the same, so it's another machine to them; the device ID in capitals; and always the Mac of
+`CURRENT_MAC_CLIENT_INFO`, with a server that isn't on Apple's macOS library refused. Without the key nothing changes.
+
+Tests: `an_identity_made_for_sidestore_is_shown_as_sidestore_shows_it`,
+`a_storage_says_which_app_its_identities_are_for`, `sidestores_digits_are_what_the_server_is_sent`.
+**Not verified:** with a real account.
+
 ## App IDs chosen, extensions with their own, and LiveContainer's copies (iLoader X)
 
 `src/sideload/sideloader.rs`, `application.rs`, `sign.rs`, 2026-12-28, as siboot X does it.

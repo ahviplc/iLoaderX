@@ -1153,6 +1153,8 @@ struct InstallPopup: View {
             appIDCostPopup(cost)
         case .extensionsRefused(let refusal):
             extensionsRefusedPopup(refusal)
+        case .store(let question):
+            storePopup(question)
         case .vpnSwitch:
             vpnSwitchPopup
         case .link(let link):
@@ -1255,6 +1257,45 @@ struct InstallPopup: View {
                     }
                     .buttonStyle(SecondaryButtonStyle(tint: cost.isAffordable ? nil : Theme.warning),
                                  sound: .tap)
+                }
+            }
+        }
+    }
+
+    // MARK: A store that opens signed in
+
+    /// Before a store is signed: whether it gets a sign-in of its own, which
+    /// Apple sends a code for, or the password, which is all AltStore takes.
+    private func storePopup(_ question: StoreSignIn.Question) -> some View {
+        let title, text, yes, no: String
+        switch question {
+        case .signIn(let app):
+            title = L("Sign in for %@?", app)
+            text = L("%@ can't use iLoader X's own sign-in, so it needs one of its own to open signed in. Apple sends a code, and it's asked for only this once. Without it, the app is installed all the same and asks for your Apple ID when it opens.", app)
+            yes = L("Sign in for %@", app)
+            no = L("Not now")
+        case .password(let app):
+            title = L("Open %@ signed in?", app)
+            text = L("%@ signs in only with your Apple ID's password. iLoader X can put it in its Keychain, where %@ would keep it anyway.", app, app)
+            yes = L("Hand it over")
+            no = L("It asks for it itself")
+        }
+        return PopupCard(title: title, systemImage: "person.badge.key", tint: Theme.accent, onClose: close) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(text)
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 12) {
+                    Button { engine.answerStoreQuestion(true) } label: {
+                        Label(yes, systemImage: "checkmark")
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    Button(role: .cancel) { engine.answerStoreQuestion(false) } label: {
+                        Text(no)
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(SecondaryButtonStyle(), sound: .tap)
                 }
             }
         }

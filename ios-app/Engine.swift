@@ -697,6 +697,8 @@ final class Engine {
     /// True once this run put the pairing file into AltStore, whose Remote
     /// AltServer setup then skips pairing.
     private var altStoreHoldsPairing = false
+    /// True once this run left the store what it opens signed in with.
+    private var storeOpensSignedIn = false
 
     /// The guide a finished run ended on, if any: what `clearStartGuide`
     /// leaves up.
@@ -880,6 +882,18 @@ final class Engine {
     private(set) var vpnSwitchPrompt = false
     /// Resumed with the answer to `vpnSwitchPrompt`: true to go on.
     @ObservationIgnored private var vpnSwitchReply: CheckedContinuation<Bool, Never>?
+    /// What a run waits to be told about the store it's about to sign.
+    private(set) var storeQuestion: StoreSignIn.Question?
+    /// Resumed with the answer to `storeQuestion`: true for a store that opens
+    /// signed in.
+    @ObservationIgnored private var storeQuestionReply: CheckedContinuation<Bool, Never>?
+    /// How this run's store opens, once that's settled: signing it again with
+    /// other extensions doesn't ask twice.
+    @ObservationIgnored private var storeChoice: StoreSignIn.Choice?
+    /// Madeira's own sign-in, when iLoader X's isn't one it can use.
+    @ObservationIgnored private var madeiraOwnSignIn: StoreSignIn.Own?
+    /// What the store just installed asks for and why, for the last steps.
+    @ObservationIgnored private var storeNotes: [String] = []
     /// The `iloaderx://` link waiting for the go-ahead.
     private(set) var pendingLink: DeepLink?
     /// When SideStore was last asked for its pairing file, so the file it sends
@@ -1022,8 +1036,13 @@ final class Engine {
             self.appIDCost = nil
             self.extensionRefusal = nil
             self.vpnSwitchPrompt = false
+            self.storeQuestion = nil
+            self.storeChoice = nil
+            self.madeiraOwnSignIn = nil
+            self.storeNotes = []
             self.madeiraHandoff = MadeiraHandoff()
             self.altStoreHoldsPairing = false
+            self.storeOpensSignedIn = false
         }
     }
 
@@ -1474,6 +1493,8 @@ final class Engine {
         case appIDCost(AppIDCost)
         /// iOS refused the app because of its extensions: how to sign it again.
         case extensionsRefused(ExtensionRefusal)
+        /// Whether SideStore, AltStore or Madeira is to open signed in.
+        case store(StoreSignIn.Question)
         /// A `iloaderx://` link, asking before it's acted on.
         /// The wait for the user's own VPN, with "Pause to switch VPNs" on.
         case vpnSwitch
@@ -1494,6 +1515,7 @@ final class Engine {
             return [pairingPIN.map(Popup.pairingCode), guide.map(Popup.guide),
                     appIDCost.map(Popup.appIDCost),
                     extensionRefusal.map(Popup.extensionsRefused),
+                    storeQuestion.map(Popup.store),
                     vpnSwitchPrompt ? Popup.vpnSwitch : nil].compactMap { $0 }
         }
         // A link that came in during a run asks once the run is over.
@@ -1525,8 +1547,8 @@ final class Engine {
     /// True for a popup the run is waiting on: closing it cancels the install.
     func blocks(_ popup: Popup) -> Bool {
         switch popup {
-        case .pairingCode, .guide, .appIDCost, .extensionsRefused, .vpnSwitch: return isWaitingOnUser
-        default:                                                               return false
+        case .pairingCode, .guide, .appIDCost, .extensionsRefused, .store, .vpnSwitch: return isWaitingOnUser
+        default:                                                                       return false
         }
     }
 
@@ -1550,6 +1572,7 @@ final class Engine {
         case .liveContainerImport: liveContainerImportClosed = true
         case .appIDCost:           appIDCost = nil
         case .extensionsRefused:   extensionRefusal = nil
+        case .store:               answerStoreQuestion(false)
         case .vpnSwitch:           answerVPNSwitch(false)
         case .link:                answerLink(false)
         }
@@ -2049,7 +2072,7 @@ final class Engine {
     @MainActor
     func forgetAppleSession() {
         forgottenSignIns += 1
-        appleSignIns.stop(.install, .refresh)
+        appleSignIns.stop(.install, .refresh, .store)
         hasAppleSession = false
         freeSignSession()
     }
@@ -2336,6 +2359,184 @@ final class Engine {
             error.map { si_string_free($0) }
             throw EngineError.message(msg)
         }
+    }
+
+    // MARK: A store's own sign-in
+
+    /// Settles how `store`, about to be signed, opens (`storeChoice`): true when
+    /// that's signed in, with what it needs for it made or found. Whatever goes wrong
+    /// only has it ask for the Apple ID as ever: the install goes on. Throws
+    /// when the run is cancelled.
+    @MainActor
+    private func settleHow(_ store: StoreSignIn.Store) async throws -> Bool {
+        if storeChoice == nil {
+            if store.takesToken {
+                let own = try await storeSignIn(for: "sidestore", name: store.name)
+                storeChoice = own.map(StoreSignIn.Choice.own) ?? .asks
+            } else if applePassword.isEmpty {
+                storeChoice = .asks
+            } else if StoreSignIn.mayHandPassword {
+                log("\(store.name) signs in with the password only, which Settings says to hand over.")
+                storeChoice = .password
+            } else {
+                storeChoice = try await ask(.password(app: store.name)) ? .password : .asks
+            }
+        }
+        if storeChoice == .asks { log("\(store.name) asks for the Apple ID when it opens.") }
+        return storeChoice != .asks
+    }
+
+    /// Makes Madeira a sign-in of its own when this one was made on this
+    /// iPhone, or with a server not reached over HTTPS, and so is one it can't
+    /// use. Only for a build that renews its own signing.
+    @MainActor
+    private func signInForMadeira(_ source: InstallSource) async throws {
+        guard madeiraOwnSignIn == nil, signedAppIsMadeira(source), signedMadeiraRenewsItself(),
+              anisetteCandidates().first?.hasPrefix("https://") != true else { return }
+        madeiraOwnSignIn = try await storeSignIn(for: "madeira", name: MadeiraPairingHandoff.appName)
+    }
+
+    /// The sign-in the app called `name` goes on with by itself
+    /// (`si_store_account`): the one made for it before, or one made now, once
+    /// the user agreed to the code Apple sends for it. Nil when there's none.
+    @MainActor
+    private func storeSignIn(for app: String, name: String) async throws -> StoreSignIn.Own? {
+        let id = normalizedAppleID, pw = applePassword, dir = storageDir
+        guard !id.isEmpty, !pw.isEmpty else { return nil }
+        let began = forgottenSignIns
+        do {
+            let kept = try await onSignQueue {
+                try self.performStoreSignIn(app, id: id, pw: "", ani: "", dir: dir, ticket: nil)
+            }
+            switch kept {
+            case .own(let own):
+                log("\(name) goes on with the sign-in made for it before.")
+                return own
+            case .none:
+                guard try await ask(.signIn(app: name)) else { return nil }
+            case .ended:
+                log("The sign-in made for \(name) before has run out. Making it a new one.")
+            }
+        } catch let error as EngineError {
+            log("The sign-in made for \(name) before can't be used now (\(short(error))). Making it a new one.")
+        }
+
+        let ticket = try await appleSignIns.waitForTurn(.store, appleID: id)
+        defer { appleSignIns.finished(ticket) }
+        let servers = AnisetteServer.forStores(in: anisetteServers)
+        var refusals = AnisetteServer.AppleRefusals(servers: anisetteServers)
+        var unreachable = 0, why = ""
+        for (index, ani) in servers.enumerated() {
+            try Task.checkCancellation()
+            try checkAppleIDUnchanged(since: began)
+            if refusals.rulesOut(ani) { continue }
+            log("Signing in for \(name), attempt \(index + 1)/\(servers.count): anisette \(anisetteName(for: ani)).")
+            do {
+                let made = try await appleSignIns.attempt {
+                    try await onSignQueue {
+                        try self.performStoreSignIn(app, id: id, pw: pw, ani: ani, dir: dir, ticket: ticket)
+                    }
+                }
+                try checkAppleIDUnchanged(since: began)
+                guard case .own(let own) = made else { continue }
+                log("\(name) has a sign-in of its own, through \(own.server).")
+                return own
+            } catch let error as EngineError {
+                try checkAppleIDUnchanged(since: began)
+                let failure = error.errorDescription ?? "sign-in failed"
+                if ticket.twoFactorWasCancelled {
+                    log("Two-factor verification cancelled, so \(name) asks for the Apple ID itself.")
+                    return nil
+                }
+                log("The sign-in for \(name) failed: \(failure)")
+                why = Self.storeSignInFailure(failure)
+                // Refused through every server alike, and more attempts only
+                // risk the account.
+                if Self.endsStoreSignIn(failure) { break }
+                if Self.isAppleOutdatedMacRefusal(failure) { refusals.recordOutdated(ani) }
+                if Self.isAppleEnvironmentMismatch(failure) { refusals.recordMismatch(ani) }
+                if Self.isAppleTokenRefusal(failure) { refusals.recordTokenRefusal(ani) }
+                if Self.isAppleServiceRefusal(failure) { refusals.record(ani) }
+                unreachable = Self.isAppleUnreachable(failure) ? unreachable + 1 : 0
+                if unreachable >= 2 { break }
+            }
+        }
+        storeNotes.append(L("iLoader X couldn't sign in for %@ (%@), so it asks for your Apple ID when it opens. Install it again to try once more.", name, why))
+        return nil
+    }
+
+    /// Whether Apple's answer is about the account or how often it was asked,
+    /// so another anisette server gets the same one.
+    static func endsStoreSignIn(_ failure: String) -> Bool {
+        isAccountLocked(failure) || isCredentialError(failure) || isAppleRateLimit(failure)
+            || isUnderageError(failure) || isEmailUnverifiedError(failure)
+    }
+
+    /// `failure` in the few words the last steps have room for.
+    private static func storeSignInFailure(_ failure: String) -> String {
+        let line = failure.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " ●")) }
+            .first { !$0.isEmpty } ?? failure
+        return line.count > 120 ? String(line.prefix(120)) + "…" : line
+    }
+
+    /// What `si_store_account` has to say.
+    private enum StoreSignInAnswer {
+        case own(StoreSignIn.Own)
+        /// None was ever made for this Apple ID.
+        case none
+        /// The one made before has run out, or is about to.
+        case ended
+    }
+
+    /// Without a password, only a sign-in made before is looked for. Runs on
+    /// `signQueue`.
+    private func performStoreSignIn(_ app: String, id: String, pw: String, ani: String, dir: String,
+                                    ticket: AppleSignInTicket?) throws -> StoreSignInAnswer {
+        defer { if let ticket { endSignInQuestions(for: ticket) } }
+        var json: UnsafeMutablePointer<CChar>?
+        var error: UnsafeMutablePointer<CChar>?
+        let rc = si_store_account(app, id, pw, ani, dir, appleSignInTwoFactorCallback, ticket?.context,
+                                  &json, &error)
+        defer {
+            json.map { si_string_free($0) }
+            error.map { si_string_free($0) }
+        }
+        switch rc {
+        case 0:
+            guard let json, let own = try? JSONDecoder().decode(StoreSignIn.Own.self, from: Data(String(cString: json).utf8)),
+                  own.isWhole else { throw EngineError.message("the store's sign-in came back incomplete") }
+            return .own(own)
+        case 3: return .none
+        case 4: return .ended
+        default: throw EngineError.message(error.map { String(cString: $0) } ?? "rc=\(rc)")
+        }
+    }
+
+    /// Puts up `question` and waits for the answer.
+    @MainActor
+    private func ask(_ question: StoreSignIn.Question) async throws -> Bool {
+        try Task.checkCancellation()
+        storeQuestion = question
+        setStep(.sign, .waiting)
+        let answer = await withTaskCancellationHandler {
+            await withCheckedContinuation { storeQuestionReply = $0 }
+        } onCancel: {
+            Task { @MainActor in self.answerStoreQuestion(false) }
+        }
+        storeQuestion = nil
+        try Task.checkCancellation()
+        setStep(.sign, .active)
+        return answer
+    }
+
+    /// Answers the popup about the store: true has it open signed in, false
+    /// has it ask for the Apple ID. Does nothing once answered.
+    @MainActor
+    func answerStoreQuestion(_ signsIn: Bool) {
+        guard let reply = storeQuestionReply else { return }
+        storeQuestionReply = nil
+        reply.resume(returning: signsIn)
     }
 
     /// Parses the 10-character team ID from a summary like "team: Name (ABCDE12345)".
@@ -3216,15 +3417,27 @@ final class Engine {
         let source = downloadedSource ?? installSource
         setStep(.sign, .active)
         do {
+            // Unpacked first: whether it's a store, and which kind, decides
+            // what the user is asked before anything is signed.
+            let app = try await onSignQueue { try self.appToSign(ipa: ipa, findsStore: true) }
+            do {
+                if let store = app.store, try await settleHow(store) {
+                    try await onSignQueue { StoreSignIn.addLibrary(to: store, inAppAt: app.path) { self.log($0) } }
+                }
+                try Task.checkCancellation()
+            } catch {
+                Self.discardUnpackedApp(at: app.path)
+                throw error
+            }
             let path = try await withAppleSession {
-                try self.performSign(session: $0, ipa: ipa, udid: udid, deviceName: name,
+                try self.performSign(session: $0, app: app, udid: udid, deviceName: name,
                                      pairingFilePath: pairingPath,
-                                     forMadeira: source == .madeira || Self.isMadeira(ipaPath: ipa),
-                                     opensSignedIn: true)
+                                     forMadeira: source == .madeira || Self.isMadeira(ipaPath: ipa))
             }
             signedAppPath = path
             // Read the app's name from the signed bundle (imported IPAs have none before this).
             signedDisplayName = signedAppName()
+            try await signInForMadeira(source)
             setStep(.sign, .done)
         } catch {
             // User-fixable failures get an explanatory card. A certificate that
@@ -3321,6 +3534,34 @@ final class Engine {
         log("Imported \(source): \(info.certificate.name), team \(info.profile.teamID), profile “\(info.profile.name)” (\(info.profile.kind.rawValue), App ID \(info.profile.appID), \(devices)), good until \(until). Install and refreshes sign with it now, in place of the Apple ID.")
     }
 
+    /// An app as it goes to the signer.
+    private struct AppToSign {
+        /// The IPA, or the .app it was unpacked to.
+        var path: String
+        var entitlements: String?
+        var appID: String?
+        var appIDPerExtension = false
+        /// The store it is, unpacked, for one that can open signed in.
+        var store: StoreSignIn.Store?
+    }
+
+    /// The app in `ipa` as the Customize sheet left it: changed, and with its
+    /// entitlements and App IDs. An install `findsStore`; a refresh has nothing
+    /// to hand one. Runs on `signQueue`.
+    private func appToSign(ipa: String, findsStore: Bool) throws -> AppToSign {
+        let customized = try IPACustomizer.prepare(ipa: ipa, store: .forInstall(of: URL(fileURLWithPath: ipa)),
+                                                   team: signingTeamID) {
+            log($0)
+        }
+        var app = AppToSign(path: customized?.app ?? ipa, entitlements: customized?.entitlements,
+                            appID: customized?.appID, appIDPerExtension: customized?.appIDPerExtension == true)
+        if findsStore {
+            let unpacked = StoreSignIn.unpack(ipa: app.path) { log($0) }
+            (app.path, app.store) = (unpacked.app, unpacked.store)
+        }
+        return app
+    }
+
     /// Every app gets Increased Memory Limit on its App ID before the profile is
     /// requested, as iLoader 2.4.1 does, unless it's an app store that refreshes
     /// itself, such as SideStore and LiveContainer + SideStore: SideStore registers
@@ -3328,25 +3569,13 @@ final class Engine {
     /// less than they're signed with (isideload's `MemoryLimit`). A refusal from
     /// Apple only leaves it out.
     ///
-    /// `opensSignedIn` adds SignInCourier to a store that's being installed;
-    /// a refresh has nothing to hand it.
-    ///
     /// `forMadeira` signs the way Madeira needs: with that capability required,
     /// and without an app group. Madeira renews its own profile and registers
     /// its App ID again when it runs out; it can restore the first on a new App
     /// ID, not the second.
-    private func performSign(session: OpaquePointer, ipa: String, udid: String, deviceName: String,
-                             pairingFilePath: String, forMadeira: Bool,
-                             opensSignedIn: Bool = false) throws -> String {
-        // As the Customize sheet left it: changed, and with its entitlements
-        // and App IDs.
-        let customized = try IPACustomizer.prepare(ipa: ipa, store: .forInstall(of: URL(fileURLWithPath: ipa)),
-                                                   team: signingTeamID) {
-            log($0)
-        }
-        var ipa = customized?.app ?? ipa
-        // An install's SideStore or AltStore opens signed in (StoreSignIn).
-        if opensSignedIn { ipa = StoreSignIn.prepare(ipa: ipa) { log($0) } }
+    private func performSign(session: OpaquePointer, app: AppToSign, udid: String, deviceName: String,
+                             pairingFilePath: String, forMadeira: Bool) throws -> String {
+        let ipa = app.path
         log("Signing \(ipa) …")
         if forMadeira {
             log("Signing for Madeira: Increased Memory Limit on its App ID (it shows as Memory+), and no app group.")
@@ -3355,8 +3584,8 @@ final class Engine {
         var error: UnsafeMutablePointer<CChar>?
         // Memory limit: 1 = required, 2 = where it's safe (see sideinstaller.h).
         let rc = si_sign_ipa(session, ipa, udid, deviceName, pairingFilePath,
-                             forMadeira ? 1 : 2, forMadeira ? 0 : 1, customized?.entitlements,
-                             customized?.appID, customized?.appIDPerExtension == true ? 1 : 0, &signed, &error)
+                             forMadeira ? 1 : 2, forMadeira ? 0 : 1, app.entitlements,
+                             app.appID, app.appIDPerExtension ? 1 : 0, &signed, &error)
         if rc == 0 {
             let path = signed.map { String(cString: $0) } ?? ""
             signed.map { si_string_free($0) }
@@ -3739,15 +3968,19 @@ final class Engine {
             accountConfig = await accountConfigJSON(source: source)
         }
         let udid = deviceUDID
-        let password = applePassword, ios = deviceDetails?.ios
+        let password = applePassword, ios = deviceDetails?.ios, choice = storeChoice ?? .asks
         do {
             let handed = try await onDeviceQueue {
                 try self.performWritePairing(path: path, udid: udid, source: source,
-                                             accountConfig: accountConfig, password: password, ios: ios,
-                                             prepared: prepared)
+                                             accountConfig: accountConfig, choice: choice,
+                                             password: password, ios: ios, prepared: prepared)
             }
             madeiraHandoff = handed.madeira
             altStoreHoldsPairing = handed.altStorePairing
+            storeOpensSignedIn = handed.storeSignIn
+            if handed.accountFileStays {
+                storeNotes.append(L("SideStore has an Account.sideconf you exported, and asks for its file password. Delete it in the Files app to stop that."))
+            }
         } catch {
             // SideStore can't work without this file. Madeira can pair itself or
             // use StikDebug, AltStore pairs as its Remote AltServer is set up,
@@ -3769,12 +4002,17 @@ final class Engine {
         var madeira = MadeiraHandoff()
         /// AltStore got the pairing file.
         var altStorePairing = false
+        /// The store got what it opens signed in with.
+        var storeSignIn = false
+        /// SideStore has an `Account.sideconf` the user exported.
+        var accountFileStays = false
     }
 
     /// Returns what Madeira was handed, when the app is Madeira, and whether
     /// AltStore got the pairing file, when it's AltStore.
     private func performWritePairing(path: String, udid: String?, source: InstallSource,
-                                     accountConfig: String?, password: String, ios: String?,
+                                     accountConfig: String?, choice: StoreSignIn.Choice,
+                                     password: String, ios: String?,
                                      prepared: PreparedPairing? = nil) throws -> Handed {
         guard connection.isConnected else { throw EngineError.message(L("Device link dropped — reconnect.")) }
         let size = fileSize(path)
@@ -3824,13 +4062,14 @@ final class Engine {
         }
         // SignInCourier's note, which holds the certificate too.
         let opensSignedIn = signedAppOpensSignedIn
+        var handed = Handed()
         if opensSignedIn, let accountConfig {
-            handOffStoreSignIn(accountConfig, bundleID: bundleID, appName: appName, udid: udid,
-                               password: password, ios: ios)
+            handed.storeSignIn = handOffStoreSignIn(accountConfig, choice: choice, bundleID: bundleID,
+                                                    appName: appName, udid: udid, password: password, ios: ios)
         }
         if source == .altStore {
-            return Handed(altStorePairing: try handOffAltStorePairing(placementPath: placement,
-                                                                      bundleID: bundleID))
+            handed.altStorePairing = try handOffAltStorePairing(placementPath: placement, bundleID: bundleID)
+            return handed
         }
         // SideStore reads the file at its Documents root, LiveContainer deeper.
         let remoteRel = source.pairingRemoteRelativePath
@@ -3849,22 +4088,51 @@ final class Engine {
         if let home = source.sideStoreHome ?? (signedSideStore ? .standalone : nil) {
             handOffSplitPairing(placementPath: placement, bundleID: bundleID,
                                 appName: appName, home: home, udid: udid)
-            handOffSideStoreAnisette(bundleID: bundleID, appName: appName, home: home)
+            var server: String?
+            if handed.storeSignIn, case .own(let own) = choice { server = own.server }
+            handOffSideStoreAnisette(bundleID: bundleID, appName: appName, home: home, madeWith: server)
         }
 
         // Give SideStore the signing certificate so its first sign-in reuses it
         // instead of creating a new one and asking to resign. Failures only log.
-        if !opensSignedIn, let accountConfig, let remoteRel = accountConfigRemoteRelativePath(source: source) {
+        guard let accountRel = accountConfigRemoteRelativePath(source: source) else { return handed }
+        if opensSignedIn || accountConfig == nil {
+            handed.accountFileStays = removeOldAccountFile(at: accountRel, bundleID: bundleID, appName: appName)
+        } else if let accountConfig {
             do {
                 let handed = try connection.writeFile(intoBundleID: bundleID,
-                                                      remoteRelativePath: remoteRel,
+                                                      remoteRelativePath: accountRel,
                                                       data: Data(accountConfig.utf8))
-                log("Certificate handed to \(appName): /Documents/\(remoteRel) written and read-back VERIFIED (\(handed) bytes). SideStore imports and deletes it on first launch.")
+                log("Certificate handed to \(appName): /Documents/\(accountRel) written and read-back VERIFIED (\(handed) bytes). SideStore imports and deletes it on first launch.")
             } catch {
                 log("⚠️ Couldn't hand \(appName) the signing certificate (\(short(error))). It's installed and ready, but it will ask to resign itself on first sign-in.")
             }
         }
-        return Handed()
+        return handed
+    }
+
+    /// Deletes an `Account.sideconf` that the SideStore just installed can't
+    /// import (`StoreSignIn.isPlainAccountFile`): it would ask for the file's
+    /// password at every launch. True when one stays that the user exported,
+    /// which it asks for as well. Runs on `deviceQueue`; failures only log.
+    private func removeOldAccountFile(at remoteRel: String, bundleID: String, appName: String) -> Bool {
+        guard !importsAccountConfigSilently(signedApp: signedAppPath) else { return false }
+        do {
+            switch try connection.removeFile(inBundleID: bundleID, remoteRelativePath: remoteRel,
+                                             where: StoreSignIn.isPlainAccountFile) {
+            case nil:
+                return false
+            case true?:
+                log("Deleted an old /Documents/\(remoteRel) that this \(appName) build can't import: it would ask for the file's password at every launch, and none opens it.")
+                return false
+            case false?:
+                log("\(appName) has an encrypted /Documents/\(remoteRel), exported from SideStore. It stays, and SideStore asks for its password.")
+                return true
+            }
+        } catch {
+            log("⚠️ Couldn't check for an old Account.sideconf in \(appName) (\(short(error))). If it asks for a file password when it opens, delete that file in the Files app.")
+            return false
+        }
     }
 
     /// Gives AltStore the RPPairing record on its own, where AltServer puts it
@@ -3991,8 +4259,19 @@ final class Engine {
             log("No Apple ID session to hand to Madeira — it won't renew its own signing. Refresh it under Tools › Sideloaded apps.")
             return nil
         }
+        if let own = madeiraOwnSignIn {
+            guard let team = signingTeamID else { return nil }
+            let servers = AnisetteServer.sameLibrary(
+                asFirstOf: [own.server] + AnisetteServer.forStores(in: anisetteServers).filter { $0 != own.server },
+                in: anisetteServers)
+            return MadeiraSigningHandoff.account(own, team: team, servers: servers)
+        }
         // Only servers that can use the identity the hand-off carries.
         let servers = AnisetteServer.sameLibrary(asFirstOf: anisetteCandidates(), in: anisetteServers)
+        guard servers.first?.hasPrefix("https://") == true else {
+            log("Madeira can't use this sign-in, so none is handed to it: it won't renew its own signing. Refresh it under Tools › Sideloaded apps.")
+            return nil
+        }
         do {
             return try await withAppleSession { session -> String? in
                 var json: UnsafeMutablePointer<CChar>?
@@ -4043,23 +4322,28 @@ final class Engine {
     }
 
     /// Leaves the store its note (`StoreSignIn`). Runs on `deviceQueue`;
-    /// failures only log: the store then asks for the Apple ID itself.
-    private func handOffStoreSignIn(_ json: String, bundleID: String, appName: String, udid: String?,
-                                    password: String, ios: String?) {
+    /// failures only log, and return false: the store then asks for the Apple
+    /// ID itself.
+    private func handOffStoreSignIn(_ json: String, choice: StoreSignIn.Choice, bundleID: String,
+                                    appName: String, udid: String?, password: String, ios: String?) -> Bool {
+        var own: StoreSignIn.Own?
+        if case .own(let made) = choice { own = made }
         guard let app = signedAppPath, let store = StoreSignIn.store(inAppAt: URL(fileURLWithPath: app)),
               let signIn = try? JSONDecoder().decode(StoreSignIn.SignIn.self, from: Data(json.utf8)),
-              let note = StoreSignIn.note(for: store, signIn: signIn,
-                                          password: StoreSignIn.mayHandPassword ? password : nil,
+              let note = StoreSignIn.note(for: store, signIn: signIn, own: own,
+                                          password: choice == .password ? password : nil,
                                           udid: udid, ios: ios)
         else {
             log("⚠️ The sign-in for \(appName) is incomplete, so it wasn't handed over. \(appName) asks for the Apple ID when it opens.")
-            return
+            return false
         }
         do {
             let written = try connection.updatePlist(inBundleID: bundleID, containerPath: store.notePath) { $0 = note }
             log("Sign-in handed to \(appName): /\(store.notePath) written and read-back VERIFIED (\(written) bytes). It holds \(store.takesToken ? "a developer-portal token and the anisette identity, not the password" : "the Apple ID and its password, which this store signs in with"). \(appName) moves it into its Keychain and deletes it the first time it opens.")
+            return true
         } catch {
             log("⚠️ Couldn't hand \(appName) the sign-in (\(short(error))). It asks for the Apple ID when it opens.")
+            return false
         }
     }
 
@@ -4160,9 +4444,13 @@ final class Engine {
         if signedAppIsMadeira(source) {
             setGuide(Guides.trustMadeira(holding: madeiraHandoff))
         } else if source == .altStore {
-            setGuide(Guides.trustAltStore(holdingPairing: altStoreHoldsPairing))
+            setGuide(Guides.trustAltStore(holdingPairing: altStoreHoldsPairing, signedIn: storeOpensSignedIn))
         } else {
             setGuide(Guides.trust(appName: installedAppName))
+        }
+        if !storeNotes.isEmpty, var steps = guide {
+            steps.steps += storeNotes
+            setGuide(steps)
         }
         log("✅ Done — \(installedSourceName) is installed. One trust step left (see the card).")
     }
@@ -5577,12 +5865,14 @@ final class Engine {
     /// Sets SideStore up to sign in the way its users got past Apple's -80046
     /// and HTTP 503s (`SideStoreAnisetteHandoff`). After the install, as
     /// `handOffSplitPairing`; failures only log. Runs on `deviceQueue`.
-    private func handOffSideStoreAnisette(bundleID: String, appName: String, home: SideStoreHome) {
+    /// `madeWith`: the server of the sign-in it was handed, if it was.
+    private func handOffSideStoreAnisette(bundleID: String, appName: String, home: SideStoreHome,
+                                          madeWith server: String?) {
         let prefsPath = home.preferencesPath(hostBundleID: bundleID)
         do {
             var changes: [String] = []
             try connection.updatePlist(inBundleID: bundleID, containerPath: prefsPath) { prefs in
-                changes = SideStoreAnisetteHandoff.applySettings(to: &prefs)
+                changes = SideStoreAnisetteHandoff.applySettings(to: &prefs, madeWith: server)
             }
             guard !changes.isEmpty else { return }
             log("Set \(appName)'s anisette the way SideStore's users get past Apple's -80046 and HTTP 503s: \(changes.joined(separator: ", ")) (/\(prefsPath)).")
@@ -5704,7 +5994,8 @@ final class Engine {
                 signed = try await onSignQueue { try self.performSign(with: identity, ipa: ipaPath, udid: udid, as: bundleID) }
             } else {
                 signed = try await withAppleSession {
-                    try self.performSign(session: $0, ipa: ipaPath, udid: udid, deviceName: device,
+                    try self.performSign(session: $0, app: self.appToSign(ipa: ipaPath, findsStore: false),
+                                         udid: udid, deviceName: device,
                                          pairingFilePath: path,
                                          forMadeira: Self.isMadeira(ipaPath: ipaPath))
                 }
@@ -6927,9 +7218,12 @@ enum Guides {
     /// The trust step for AltStore, then what it needs to install and refresh
     /// apps without a computer: its Remote AltServer, whose setup skips pairing
     /// when the pairing file is already inside.
-    static func trustAltStore(holdingPairing: Bool) -> Guide {
+    /// `signedIn` is whether it was left the Apple ID and its password.
+    static func trustAltStore(holdingPairing: Bool, signedIn: Bool = false) -> Guide {
         var guide = trust(appName: AltStorePairingHandoff.appName)
-        guide.steps[guide.steps.count - 1] = L("Open AltStore from your Home Screen and sign in with your Apple ID.")
+        guide.steps[guide.steps.count - 1] = signedIn
+            ? L("Open AltStore from your Home Screen: it signs in with your Apple ID by itself.")
+            : L("Open AltStore from your Home Screen and sign in with your Apple ID.")
         guide.steps.append(holdingPairing
             ? L("To install and refresh apps without a computer, tap “Set up Remote AltServer” in AltStore's Settings. Its pairing file is already in place, so the setup skips pairing.")
             : L("To install and refresh apps without a computer, tap “Set up Remote AltServer” in AltStore's Settings and follow its steps."))

@@ -11,22 +11,21 @@ import SideInstallerFFI
 /// note into the store's Keychain, marks the account active in its database,
 /// and deletes the note.
 ///
-/// SideStore takes the developer-portal token of this sign-in in place of the
-/// password, so it's never given the password. AltStore, and SideStore builds
-/// from before it kept tokens, sign in with the password only: they get it
-/// when Settings › Refresh allows it, and otherwise ask for it as ever.
+/// SideStore takes a developer-portal token in place of the password, so it's
+/// never given the password. The token comes from a sign-in of its own
+/// (`Own`, made by `Engine.storeSignIn`): iLoader X's works only with iLoader
+/// X's anisette identity, which SideStore can't show Apple. AltStore, and
+/// SideStore builds from before it kept tokens, sign in with the password only:
+/// they get it once the user says so, and otherwise ask for it as ever.
 enum StoreSignIn {
 
     /// Settings: SideStore opens signed in. On unless turned off.
     static let key = "signsIntoStores"
-    /// Settings: a store that needs the password for that gets it. Off
-    /// unless turned on.
+    /// Settings: a store that needs the password for that gets it without a
+    /// question. Off unless turned on.
     static let passwordKey = "handsStoresPassword"
 
     static var isOn: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
-    static var tokenTravels: Bool {
-        !AnisetteServer.isOnDevice(UserDefaults.standard.string(forKey: Engine.anisetteURLKey) ?? "")
-    }
     static var mayHandPassword: Bool { UserDefaults.standard.bool(forKey: passwordKey) }
 
     /// The library's name in the store's Frameworks folder, and how the
@@ -48,6 +47,9 @@ enum StoreSignIn {
         let executable: URL
         /// It signs in with a token.
         let takesToken: Bool
+
+        /// How the user knows it.
+        var name: String { kind == .altStore ? AltStorePairingHandoff.appName : "SideStore" }
 
         /// The Keychain services it may keep its sign-in under: SideStore uses
         /// LiveContainer's bundle ID inside it, and its own in older builds.
@@ -71,12 +73,7 @@ enum StoreSignIn {
     // MARK: Before signing
 
     /// The store in the unpacked app at `app`, nil for any other app.
-    ///
-    /// `tokenTravels`: a token can be handed over. One signed in with this
-    /// iPhone's own anisette can't, since it only works with an identity that
-    /// SideStore has no way to use; a store is then treated as one that wants
-    /// the password.
-    static func store(inAppAt app: URL, tokenTravels: Bool = StoreSignIn.tokenTravels) -> Store? {
+    static func store(inAppAt app: URL) -> Store? {
         func plist(_ bundle: URL) -> [String: Any]? {
             guard let data = try? Data(contentsOf: bundle.appendingPathComponent("Info.plist")) else { return nil }
             return (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any]
@@ -100,7 +97,7 @@ enum StoreSignIn {
         }
         guard let binary = try? Data(contentsOf: executable, options: .mappedIfSafe) else { return nil }
         return Store(kind: kind, executable: executable,
-                     takesToken: kind != .altStore && tokenTravels && binary.range(of: tokenMarker) != nil)
+                     takesToken: kind != .altStore && binary.range(of: tokenMarker) != nil)
     }
 
     /// True when the app at `path`, unpacked or signed, carries the library.
@@ -108,18 +105,17 @@ enum StoreSignIn {
         FileManager.default.fileExists(atPath: path + "/Frameworks/" + libraryName)
     }
 
-    /// The app to sign for `ipa`, an IPA or an app already unpacked: when it's
-    /// a store that can open signed in, unpacked and carrying the library.
-    /// Anything that stops that leaves the store as it was, and it asks for
-    /// the Apple ID as ever. Blocking: the sign queues call it.
-    static func prepare(ipa: String, log: (String) -> Void) -> String {
-        guard isOn else { return ipa }
+    /// The app to sign for `ipa`, an IPA or an app already unpacked, and the
+    /// store in it: unpacked when it's one, as it was with nil when it isn't or
+    /// Settings has stores ask for themselves. Blocking: the sign queues call it.
+    static func unpack(ipa: String, log: (String) -> Void) -> (app: String, store: Store?) {
+        guard isOn else { return (ipa, nil) }
         let isUnpacked = (ipa as NSString).pathExtension == "app"
         if !isUnpacked {
             // Unpacking takes a while: only for an app that can be a store.
             guard let id = IPALibrary.appInfo(at: URL(fileURLWithPath: ipa))?.bundleID,
                   ["com.SideStore.SideStore", "com.rileytestut.AltStore", "com.kdt.livecontainer"]
-                    .contains(where: { id == $0 || id.hasPrefix($0 + ".") }) else { return ipa }
+                    .contains(where: { id == $0 || id.hasPrefix($0 + ".") }) else { return (ipa, nil) }
         }
         var app = ipa
         if !isUnpacked {
@@ -128,21 +124,19 @@ enum StoreSignIn {
             guard si_extract_ipa(ipa, &unpacked, &error) == 0, let unpacked else {
                 log("Couldn't unpack the store to have it open signed in (\(error.map { String(cString: $0) } ?? "no reason")).")
                 error.map { si_string_free($0) }
-                return ipa
+                return (ipa, nil)
             }
             app = String(cString: unpacked)
             si_string_free(unpacked)
         }
+        return (app, store(inAppAt: URL(fileURLWithPath: app)))
+    }
+
+    /// Adds the library to `store`, in the unpacked app at `app`, before it's
+    /// signed. If that fails the store stays as it was, and asks for the Apple
+    /// ID as ever.
+    static func addLibrary(to store: Store, inAppAt app: String, log: (String) -> Void) {
         let url = URL(fileURLWithPath: app)
-        guard let store = store(inAppAt: url) else { return app }
-        guard store.takesToken || mayHandPassword else {
-            guard tokenTravels else {
-                log("This sign-in uses this iPhone's own anisette, which another app can't use, so the store asks for the Apple ID when it opens. To have it open signed in, turn off Settings › Anisette Server › Make anisette on this iPhone.")
-                return app
-            }
-            log("This store signs in with the password only, which iLoader X doesn't hand over unless Settings says so. It asks for it when it opens.")
-            return app
-        }
         do {
             try add(to: store, inAppAt: url)
             log("Added SignInCourier to the store, so it opens signed in.")
@@ -150,7 +144,6 @@ enum StoreSignIn {
             try? FileManager.default.removeItem(at: url.appendingPathComponent("Frameworks/" + libraryName))
             log("⚠️ Couldn't have the store open signed in (\(error.localizedDescription)). It asks for the Apple ID instead.")
         }
-        return app
     }
 
     static func add(to store: Store, inAppAt app: URL) throws {
@@ -166,37 +159,64 @@ enum StoreSignIn {
 
     // MARK: After the install
 
+    /// The sign-in an app goes on with by itself, from `si_store_account`.
+    struct Own: Decodable, Equatable {
+        /// The anisette server it was made with.
+        let server: String
+        let adsid, token: String
+        let token_expires: Double
+        let anisette_identifier, anisette_adi_pb: String
+
+        var isWhole: Bool {
+            ![server, adsid, token, anisette_identifier, anisette_adi_pb].contains(where: \.isEmpty)
+        }
+    }
+
+    /// How the store being installed is to open.
+    enum Choice: Equatable {
+        /// It asks for the Apple ID itself.
+        case asks
+        case own(Own)
+        /// With the password, which is all it takes.
+        case password
+    }
+
+    /// What the user is asked before a store is signed.
+    enum Question: Hashable {
+        /// `app` needs a sign-in of its own, and Apple a code for it.
+        case signIn(app: String)
+        /// `app` signs in with the password only: may it have it?
+        case password(app: String)
+    }
+
     /// What `si_store_signin` reads off the session.
     struct SignIn: Decodable {
         struct Account: Decodable { let identifier, first_name, last_name: String }
         struct Team: Decodable { let identifier, name: String; let type: Int }
-        let email, adsid, token: String
-        let token_expires: Double
-        let anisette_identifier, anisette_adi_pb: String
+        let email: String
         let certificate, certificate_password: String
         let account: Account
         let team: Team
     }
 
-    /// The note for `store` (its format is in SignInCourier.m); nil when the
-    /// sign-in lacks what that store needs. `ios`: the version on the device
-    /// it goes on, when known.
-    static func note(for store: Store, signIn: SignIn, password: String?, udid: String?, ios: String?,
+    /// The note for `store` (its format is in SignInCourier.m); nil when
+    /// what that store signs in with is missing: its `own` sign-in, or the
+    /// `password`. `ios`: the version on the device it goes on, when known.
+    static func note(for store: Store, signIn: SignIn, own: Own?, password: String?, udid: String?, ios: String?,
                      now: Date = Date()) -> [String: Any]? {
         guard !signIn.email.isEmpty, !signIn.team.identifier.isEmpty else { return nil }
         var keychain: [String: Any] = ["appleIDEmailAddress": signIn.email]
         var until = now.addingTimeInterval(noteLifetime)
         if store.takesToken {
-            guard !signIn.adsid.isEmpty, !signIn.token.isEmpty,
-                  !signIn.anisette_identifier.isEmpty, !signIn.anisette_adi_pb.isEmpty else { return nil }
-            keychain["appleIDAdsid"] = signIn.adsid
-            keychain["appleIDXcodeToken"] = signIn.token
+            guard let own, own.isWhole else { return nil }
+            keychain["appleIDAdsid"] = own.adsid
+            keychain["appleIDXcodeToken"] = own.token
             // The token goes with the identity it was issued to.
-            keychain["identifier"] = signIn.anisette_identifier
-            keychain["adiPb"] = signIn.anisette_adi_pb
+            keychain["identifier"] = own.anisette_identifier
+            keychain["adiPb"] = own.anisette_adi_pb
             if let udid, !udid.isEmpty { keychain["deviceUDID"] = udid }
-            if signIn.token_expires > 0 {
-                until = min(until, Date(timeIntervalSince1970: signIn.token_expires))
+            if own.token_expires > 0 {
+                until = min(until, Date(timeIntervalSince1970: own.token_expires))
             }
         } else {
             guard let password, !password.isEmpty else { return nil }
@@ -220,6 +240,14 @@ enum StoreSignIn {
                         "firstName": signIn.account.first_name, "lastName": signIn.account.last_name],
             "team": ["identifier": signIn.team.identifier, "name": signIn.team.name, "type": signIn.team.type],
         ]
+    }
+
+    /// Whether `data`, an `Account.sideconf`, is one SideStore builds with a
+    /// file password can't import: a plain one, from another installer or an
+    /// earlier build. They ask for the password at every launch, and none opens
+    /// it. An encrypted one is the user's own export.
+    static func isPlainAccountFile(_ data: Data) -> Bool {
+        (try? JSONSerialization.jsonObject(with: data)) is [String: Any]
     }
 
     /// Whether SideStore keeps to iOS's 3 apps for a free Apple ID on `ios`:

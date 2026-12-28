@@ -2192,7 +2192,6 @@ let turkishStrings: [String: String] = [
     "Download profile": "Profili indir",
     "Downloading the profile": "Profil indiriliyor",
     "Expires in %d days": "%d gün içinde sona eriyor",
-    "Hand over the password too": "Parolayı da ver",
     "In the background, iLoader X refreshes the apps with less than 3 days left when iOS lets it, usually while the iPhone charges. Direct Connection or Loopback has to be on then, and iOS doesn't promise when, or whether, it runs.":
         "Arka planda iLoader X, 3 günden az süresi kalan uygulamaları iOS izin verdiğinde, genellikle iPhone şarj olurken yeniler. O sırada Direct Connection ya da Loopback açık olmalıdır ve iOS bunun ne zaman çalışacağını, hatta çalışıp çalışmayacağını garanti etmez.",
     "New App ID": "Yeni App ID",
@@ -2211,8 +2210,26 @@ let turkishStrings: [String: String] = [
     "Registering": "Kaydediliyor",
     "Remind me": "Hatırlat",
     "Remind me before apps expire": "Uygulamaların süresi dolmadan hatırlat",
-    "SideStore installed with your Apple ID opens already signed in. It gets a token for Apple's developer portal and your certificate, not your password. AltStore and older SideStore builds sign in only with the password: they get it if you turn on the second switch, and ask for it otherwise. A small library added to the store moves all this into its Keychain the first time it opens, then deletes the file it came in. Open the store right after installing it.":
-        "Apple ID'nle yüklenen SideStore oturumu açık olarak başlar. Parolanı değil, Apple'ın geliştirici portalı için bir jeton ile sertifikanı alır. AltStore ve eski SideStore sürümleri yalnızca parolayla oturum açar: ikinci anahtarı açarsan parolayı alırlar, açmazsan sorarlar. Mağazaya eklenen küçük bir kitaplık, ilk açılışta bunların hepsini mağazanın Anahtar Zinciri'ne taşır, sonra geldikleri dosyayı siler. Mağazayı yükledikten hemen sonra aç.",
+    "Hand over the password without asking": "Parolayı sormadan ver",
+    "SideStore installed with your Apple ID opens already signed in. It gets a sign-in of its own, which Apple sends a code for the first time, and your certificate, not your password. AltStore and older SideStore builds sign in only with the password: you're asked before they get it, unless the second switch is on. A small library added to the store moves all this into its Keychain the first time it opens, then deletes the file it came in. Open the store right after installing it.":
+        "Apple ID'nizle yüklenen SideStore, oturumu açılmış olarak açılır. Apple'ın ilk seferde kod gönderdiği kendine ait bir oturum ve sertifikanızı alır, parolanızı değil. AltStore ve eski SideStore sürümleri yalnızca parolayla oturum açar: ikinci anahtar açık değilse, verilmeden önce size sorulur. Mağazaya eklenen küçük bir kitaplık, ilk açılışta bunların hepsini mağazanın Anahtar Zinciri'ne taşır, sonra geldiği dosyayı siler. Mağazayı yükledikten hemen sonra açın.",
+    "Sign in for %@?": "%@ için oturum açılsın mı?",
+    "%@ can't use iLoader X's own sign-in, so it needs one of its own to open signed in. Apple sends a code, and it's asked for only this once. Without it, the app is installed all the same and asks for your Apple ID when it opens.":
+        "%@, iLoader X'in kendi oturumunu kullanamaz; oturumu açılmış olarak açılması için kendine ait bir oturum gerekir. Apple bir kod gönderir ve bu yalnızca bu sefer istenir. Bu olmadan da uygulama yüklenir ve açıldığında Apple ID'nizi ister.",
+    "Sign in for %@": "%@ için oturum aç",
+    "Not now": "Şimdi değil",
+    "Open %@ signed in?": "%@ oturumu açılmış olarak açılsın mı?",
+    "%@ signs in only with your Apple ID's password. iLoader X can put it in its Keychain, where %@ would keep it anyway.":
+        "%@ yalnızca Apple ID parolanızla oturum açar. iLoader X parolayı onun Anahtar Zinciri'ne koyabilir; %@ zaten orada saklardı.",
+    "Hand it over": "Ver",
+    "It asks for it itself": "Kendisi istesin",
+    "Open iLoader X to answer.": "Yanıtlamak için iLoader X'i açın.",
+    "Open AltStore from your Home Screen: it signs in with your Apple ID by itself.":
+        "AltStore'u Ana Ekran'dan açın: Apple ID'nizle kendiliğinden oturum açar.",
+    "SideStore has an Account.sideconf you exported, and asks for its file password. Delete it in the Files app to stop that.":
+        "SideStore'da dışa aktardığınız bir Account.sideconf var ve dosya parolasını istiyor. Bunu durdurmak için dosyayı Dosyalar uygulamasında silin.",
+    "iLoader X couldn't sign in for %@ (%@), so it asks for your Apple ID when it opens. Install it again to try once more.":
+        "iLoader X, %@ için oturum açamadı (%@); bu yüzden açıldığında Apple ID'nizi ister. Yeniden denemek için tekrar yükleyin.",
     "That isn't a UDID. It's 40 letters and digits, or 8 and 16 with a dash between them.":
         "Bu bir UDID değil. 40 harf ve rakamdan ya da aralarında tire olan 8 ve 16 karakterden oluşur.",
     "That isn't an identifier. It's two or more parts with dots between them, such as com.example.app, in letters, digits and dashes.":

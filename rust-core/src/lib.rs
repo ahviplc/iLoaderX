@@ -26,6 +26,7 @@ mod pairing;
 mod pairing_port;
 mod portal;
 mod quick;
+mod store_login;
 mod team;
 mod wireguard;
 
@@ -711,6 +712,28 @@ pub unsafe extern "C" fn si_appid_quota(
     out_error: *mut *mut c_char,
 ) -> i32 {
     account::appid_quota(session, bundle_id, app_id, extension_ids, out_json, out_error)
+}
+
+/// The sign-in a store goes on with by itself: see
+/// `store_login::store_account`. Blocks.
+///
+/// # Safety
+/// See `store_login::store_account`.
+#[no_mangle]
+pub unsafe extern "C" fn si_store_account(
+    store: *const c_char,
+    apple_id: *const c_char,
+    password: *const c_char,
+    anisette_url: *const c_char,
+    storage_dir: *const c_char,
+    twofa_cb: TwoFactorCb,
+    ctx: *mut c_void,
+    out_json: *mut *mut c_char,
+    out_error: *mut *mut c_char,
+) -> i32 {
+    store_login::store_account(
+        store, apple_id, password, anisette_url, storage_dir, twofa_cb, ctx, out_json, out_error,
+    )
 }
 
 /// Free a sign session.

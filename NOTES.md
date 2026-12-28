@@ -2784,3 +2784,24 @@ What siboot X had and iLoader X didn't.
   picked on the Install tab stays the newest one.
 
 Not yet run on an iPhone: none of it. The Rust side is tested on made-up apps, the Swift side in the simulator's tests.
+
+## iLoader X: a sign-in of its own for each store (2026-12-28)
+
+A user's video: LiveContainer + SideStore nightly (0.7.0) asked for a “File Password” at launch, then showed “Sign in
+with Apple ID”, though the store was to open signed in. Three faults, all of them here and in siboot X:
+
+- With anisette made on this iPhone the token never travels, and `StoreSignIn` only logged that.
+- With a server it did, but SideStore couldn't use it. SideSign's `RemoteAnisetteDataProvider` sends the 16-byte
+  identifier as 32 hexadecimal digits; every other client sends base64. The servers read both as base64 and keep the
+  first 16 bytes, so SideStore's is another machine, whose `adi_pb` doesn't open. This is read from both sources; it
+  wasn't tried with a real account.
+- A plain `Account.sideconf` from an earlier install stays in Documents, and builds with
+  `ImportAccountAlertController` ask for its password at every launch. None opens it.
+
+So `si_store_account` signs in once more for the store, in a folder of its own (`signin_for_sidestore`,
+`signin_for_madeira`) whose `anisette_made_for` has isideload send the identity as that app does (its README, “An
+identity made for another app”). The token can't be renewed by SideStore, so one with less than a day left isn't
+handed over. `SideStoreAnisetteHandoff.applySettings(madeWith:)` pins the server and the client info. Signing out
+drops these too. Side by Side still hands over no sign-in: the Apple ID there is often someone else's.
+
+Not yet run on an iPhone. The Rust side is tested on local servers; the Swift side by the simulator's tests, once CI runs them.

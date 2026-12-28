@@ -2212,7 +2212,6 @@ let japaneseStrings: [String: String] = [
     "Download profile": "プロファイルをダウンロード",
     "Downloading the profile": "プロファイルをダウンロード中",
     "Expires in %d days": "あと%d日で期限切れ",
-    "Hand over the password too": "パスワードも渡す",
     "In the background, iLoader X refreshes the apps with less than 3 days left when iOS lets it, usually while the iPhone charges. Direct Connection or Loopback has to be on then, and iOS doesn't promise when, or whether, it runs.":
         "バックグラウンドでは、残り3日未満のAppを iOS が許可したとき（通常は iPhone の充電中）に更新します。そのとき Direct Connection か Loopback がオンになっている必要があります。いつ実行されるか、実行されるかどうかも iOS は保証しません。",
     "New App ID": "新規 App ID",
@@ -2231,8 +2230,26 @@ let japaneseStrings: [String: String] = [
     "Registering": "登録中",
     "Remind me": "通知するタイミング",
     "Remind me before apps expire": "Appの期限が切れる前に通知",
-    "SideStore installed with your Apple ID opens already signed in. It gets a token for Apple's developer portal and your certificate, not your password. AltStore and older SideStore builds sign in only with the password: they get it if you turn on the second switch, and ask for it otherwise. A small library added to the store moves all this into its Keychain the first time it opens, then deletes the file it came in. Open the store right after installing it.":
-        "あなたの Apple ID でインストールした SideStore は、サインイン済みで開きます。渡されるのは Apple のデベロッパポータル用のトークンと証明書で、パスワードではありません。AltStore と古い SideStore はパスワードでしかサインインできません。2つ目のスイッチをオンにすると渡し、オフならストアが尋ねます。ストアに追加した小さなライブラリが、最初に開いたときにこれらをストアのキーチェーンへ移し、受け渡し用のファイルを削除します。インストールしたらすぐにストアを開いてください。",
+    "Hand over the password without asking": "確認せずにパスワードを渡す",
+    "SideStore installed with your Apple ID opens already signed in. It gets a sign-in of its own, which Apple sends a code for the first time, and your certificate, not your password. AltStore and older SideStore builds sign in only with the password: you're asked before they get it, unless the second switch is on. A small library added to the store moves all this into its Keychain the first time it opens, then deletes the file it came in. Open the store right after installing it.":
+        "あなたの Apple ID でインストールした SideStore は、サインイン済みの状態で開きます。渡されるのは SideStore 専用のサインイン（初回のみ Apple がコードを送ります）と証明書で、パスワードではありません。AltStore と古い SideStore はパスワードでしかサインインできません。2 つ目のスイッチがオフなら、渡す前に確認します。ストアに追加した小さなライブラリが、最初に開いたときにこれらをストアのキーチェーンへ移し、届いたファイルを削除します。インストールしたらすぐにストアを開いてください。",
+    "Sign in for %@?": "%@ 用にサインインしますか？",
+    "%@ can't use iLoader X's own sign-in, so it needs one of its own to open signed in. Apple sends a code, and it's asked for only this once. Without it, the app is installed all the same and asks for your Apple ID when it opens.":
+        "%@ は iLoader X のサインインを使えないため、サインイン済みで開くには専用のサインインが必要です。Apple からコードが届きますが、求められるのは今回だけです。行わなくてもアプリはインストールされ、開いたときに Apple ID を求めます。",
+    "Sign in for %@": "%@ 用にサインイン",
+    "Not now": "今はしない",
+    "Open %@ signed in?": "%@ をサインイン済みで開きますか？",
+    "%@ signs in only with your Apple ID's password. iLoader X can put it in its Keychain, where %@ would keep it anyway.":
+        "%@ は Apple ID のパスワードでしかサインインできません。iLoader X がアプリのキーチェーンに入れることができます。%@ はいずれにせよそこに保存します。",
+    "Hand it over": "渡す",
+    "It asks for it itself": "アプリに入力する",
+    "Open iLoader X to answer.": "iLoader X を開いて回答してください。",
+    "Open AltStore from your Home Screen: it signs in with your Apple ID by itself.":
+        "ホーム画面から AltStore を開きます。Apple ID で自動的にサインインします。",
+    "SideStore has an Account.sideconf you exported, and asks for its file password. Delete it in the Files app to stop that.":
+        "SideStore に、あなたが書き出した Account.sideconf があり、ファイルのパスワードを求めます。止めるには「ファイル」App で削除してください。",
+    "iLoader X couldn't sign in for %@ (%@), so it asks for your Apple ID when it opens. Install it again to try once more.":
+        "iLoader X は %@ 用にサインインできませんでした（%@）。そのため、開いたときに Apple ID を求めます。もう一度試すには、再インストールしてください。",
     "That isn't a UDID. It's 40 letters and digits, or 8 and 16 with a dash between them.":
         "UDID ではありません。40文字の英数字か、ハイフンで区切った8文字と16文字です。",
     "That isn't an identifier. It's two or more parts with dots between them, such as com.example.app, in letters, digits and dashes.":

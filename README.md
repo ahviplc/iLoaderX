@@ -7,7 +7,7 @@
 **Install SideStore and LiveContainer directly on your iPhone. No PC required.**
 
 <!-- release:line:start -->
-**Version 1.8.1** (2026-12-26) · Bundle ID `com.iamgasgass.iloaderx` · iOS 17.4+ (iOS 27 pairs with itself) · built with Xcode 27.2 / iOS 27.2 SDK
+**Version 1.8.2** (2026-12-28, not released yet; the latest release is [1.8.1](https://github.com/iamgasgass/iLoaderX/releases/tag/v1.8.1)) · Bundle ID `com.iamgasgass.iloaderx` · iOS 17.4+ (iOS 27 pairs with itself) · built with Xcode 27.2 / iOS 27.2 SDK
 <!-- release:line:end -->
 
 [![Install](https://img.shields.io/badge/Install-iLoader%20X-AC1A32?style=for-the-badge)](https://iamgasgass.github.io/iLoaderX/)
@@ -52,6 +52,9 @@ further:
   background when iOS allows it.
 - **Tools › Developer portal**: register devices, create and delete App IDs and app groups, download profiles.
 - **Anisette made on this iPhone**, with macOS's own ADI, in place of a server, if you choose it.
+- **App IDs and extensions**: leave an app's extensions out, give each its own App ID, or sign an app as an App ID the
+  team has already; LiveContainer2 and LiveContainer3 that share LiveContainer's apps.
+- **Sources › Update all**: every update downloaded, checked and installed over its app.
 - **SideStore opens already signed in** when iLoader X installs it, with a token instead of the password.
 - **Sign with your own certificate**: a `.p12` and its provisioning profile, or the `.zip` they came in, in
   place of the Apple ID, as many as you like.
@@ -272,7 +275,7 @@ siboot X pairs, signs and installs iLoader X, and hands it the pairing and the c
 
 "Auth error -29004", "possible environment mismatch", is Apple turning down the made-up Mac the
 sign-in comes from (the anisette identity) before it looks at your Apple account or password. Your
-account is fine. Since about 20 December 2026 Apple refuses many new identities, roughly half at first
+account is fine. Since about 20 December 2026 Apple refuses many new identities, roughly half at first,
 eleven in twelve on 25 December and about thirty in thirty-one on 26 December, and never takes one it has refused.
 
 iLoader X 1.7.6 and older keep the refused identity, so trying again gives the same error. From
@@ -283,6 +286,10 @@ being refused. With **Make anisette on this iPhone** there's no second server, s
 minutes on average, about seven at most, and about one first sign-in in 25 still fails (sign in again, which goes on
 with new ones). Next to the sign-in it says which one it's at (“12 of 100”), the screen stays on, and Cancel stops it
 within seconds. The identity Apple takes is kept for the next sign-ins, until **Reset adi.pb**.
+
+1.8.2 makes a new identity with a serial number shaped like a Mac's, as [iloader](https://github.com/nab138/iloader)
+found, and Apple takes the first one (20 of 20, with made-up accounts); the twenty and the hundred stay for the day
+Apple changes that. siboot X does it from 2.11.2 (1.10.2 in iSH).
 
 **Error -20970** is another matter: since 25 December 2026 Apple answers it, for Apple IDs that are right
 too and before the password is checked, to a sign-in that doesn't say which app it comes from. 1.8.0 shows
@@ -784,11 +791,11 @@ Compared with SideInstaller 2.7.2 (`8779c7e`), as its licence asks:
     IDs that are right (`app_headers` in isideload's `apple_account.rs`);
   - **up to 20 anisette identities** on each of two servers, up from six, as Apple now refuses eleven in twelve;
   - **the message for -20970** no longer says the password is wrong, in all ten languages.
-- **Sign-in takes the first identity** (1.9.0): a new anisette identity is made with a serial number shaped like a
+- **Sign-in takes the first identity** (1.8.2): a new anisette identity is made with a serial number shaped like a
   Mac's, as [iloader](https://github.com/nab138/iloader) found, and Apple no longer answers it with -29004.
-- **A library whose signature was cut off** by another tool is signed instead of failing the install (1.9.0), as
+- **A library whose signature was cut off** by another tool is signed instead of failing the install (1.8.2), as
   [BariStore](https://github.com/barismd/BariStore) 1.7.2 does.
-- **SideInstaller 2.7.2** (1.9.0) merged in the same way:
+- **SideInstaller 2.7.2** (1.8.2) merged in the same way:
   - **JIT inside LiveContainer** from Tools › JIT and from Shortcuts, **Auto** picks the mode from the app's own code,
     and the developer disk image's download is shown and can be stopped;
   - **Sources**: beta builds, screenshots, a source's apps kept when it can't be reached, and updates told by build and
@@ -798,14 +805,14 @@ Compared with SideInstaller 2.7.2 (`8779c7e`), as its licence asks:
   - **Developer portal**: profiles, renaming, and which app groups and capabilities an App ID has;
   - an install waits for the 2FA code on iOS 26 and later, Location reads more CSV files, and an app opens again after
     Customize takes two libraries out of it.
-- **Extensions and App IDs** (1.10.0), as siboot X has them: under Customize, leave out every extension at once, give
+- **Extensions and App IDs** (1.8.2), as siboot X has them: under Customize, leave out every extension at once, give
   each one an App ID and a profile of its own, or sign a custom app as an App ID the team has already. When iOS
   refuses an app because its extensions share its profile, the install asks which of the two to do and goes on. An
   Apple Watch app inside an IPA is left out, and Customize says so.
-- **LiveContainer2 and LiveContainer3** (1.10.0), under Install › Advanced, made from the LiveContainer picked there as
+- **LiveContainer2 and LiveContainer3** (1.8.2), under Install › Advanced, made from the LiveContainer picked there as
   LiveContainer makes them itself, sharing its apps.
-- **Sources › Update all** (1.10.0) downloads every update, checks it, and installs it over the app, its data kept.
-- **A 64-bit universal library** (`fat64`) inside an app is signed instead of being left with its old signature (1.10.0).
+- **Sources › Update all** (1.8.2) downloads every update, checks it, and installs it over the app, its data kept.
+- **A 64-bit universal library** (`fat64`) inside an app is signed instead of being left with its old signature (1.8.2).
 - **Direct Connection**: install, refresh and the Tools without a loopback VPN, on Wi-Fi or with
   Personal Hotspot on, with a lockdown pairing file made once on a computer (or the Remote pairing file the
   iPhone makes by itself, only if a check has opened a connection with it). It's set up in Tools › Pairing, as in
@@ -823,6 +830,26 @@ Compared with SideInstaller 2.7.2 (`8779c7e`), as its licence asks:
   names) are unchanged, so upstream changes merge cleanly.
 
 ## Releases
+
+### iLoader X 1.8.2 (2026-12-28)
+
+**JIT inside LiveContainer, App IDs and extensions, Update all** (with SideInstaller 2.7.2)
+
+Not published as a release yet: it's the source on branch `xtools`, and hasn't run on an iPhone.
+
+- **Sign-in Apple takes the first time**: a new anisette identity is made with a serial number shaped like a Mac's, as
+  iloader found, and Apple no longer answers -29004.
+- **JIT inside LiveContainer** (Tools › JIT, and Shortcuts), and **Auto** picks the mode from the app's own code.
+- **Extensions and App IDs** under Customize: leave out every extension, give each its own App ID, or sign as an App ID the
+  team has already. When iOS refuses an app because of its extensions, the install asks what to do and goes on.
+- **LiveContainer2 and LiveContainer3** (Install › Advanced), sharing LiveContainer's apps.
+- **Sources**: Update all, beta builds, screenshots, and a source's apps kept when it can't be reached.
+- **Quick refresh** renews apps whose IPA is gone, never signs one from another build's IPA, and does iLoader X's own copy
+  last.
+- **Developer portal**: profiles, renaming, and which app groups and capabilities an App ID has.
+- **Signing**: a library whose signature was cut off by another tool, and a 64-bit universal one (`fat64`), are signed.
+- An install waits for the 2FA code on iOS 26 and later, Location reads more CSV files, and an app opens again after
+  Customize takes two libraries out of it.
 
 <!-- release:latest:start -->
 ### Latest: iLoader X 1.8.1 (2026-12-26)

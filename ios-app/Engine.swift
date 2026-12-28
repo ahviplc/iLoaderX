@@ -1290,6 +1290,7 @@ final class Engine {
     /// on the imported IPA, its choices saved in the store its signing reads
     /// (`IPACustomizationStore.forInstall(of:)`), and Install signs with them
     /// without asking again.
+    @MainActor
     func customizeSelectedBuild() async {
         let src = installSource
         guard !isRunning, !isPreparingBuildCustomize else { return }

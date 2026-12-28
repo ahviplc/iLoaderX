@@ -2818,4 +2818,6 @@ Two more faults, in how the library is added, not in the sign-in:
   opening doesn't last. Pass 6 drops the client info, for a default spelled `macOS`: put back for 20 seconds.
 
 Checked on nightly 542's IPA: signed, the library is where the binary looks for it, and sealed. The library itself is
-built here but runs only on iOS or in the simulator's tests: **not yet run**.
+built here but runs only on iOS or in the simulator's tests. Installed by siboot X for a-Shell, it had SideStore inside
+LiveContainer open signed in on an iPhone (28 December 2026). iLoader X's own Swift side, SideStore alone and AltStore
+are **not yet run**.

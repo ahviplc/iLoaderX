@@ -145,6 +145,38 @@ fn renews_own_app_id(app: &SpecialApp) -> bool {
     !matches!(app, SpecialApp::LiveContainer)
 }
 
+/// What the user chose about an app's App IDs (change 20).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AppIdChoice {
+    /// The App ID the app is signed as, whole, in place of its own bundle ID
+    /// and the team's ID: one the team has already, so none is used up. None,
+    /// or an empty one, signs it as usual.
+    pub identifier: Option<String>,
+    /// Each app extension gets an App ID and a profile of its own, in place of
+    /// the app's.
+    pub per_extension: bool,
+}
+
+impl AppIdChoice {
+    /// The App ID an app published as `main` is signed as for `team_id`.
+    pub fn main_app_id(&self, main: &str, team_id: &str) -> String {
+        match self.identifier.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
+            Some(id) => id.to_string(),
+            None => format!("{main}.{team_id}"),
+        }
+    }
+}
+
+/// The app group's name for an app, which it and its App IDs share.
+fn group_name(special: Option<&SpecialApp>, copied: Option<&str>, main_app_id: &str, team_id: &str) -> String {
+    match (special, copied) {
+        (Some(SpecialApp::SideStoreLc), _) => format!("group.com.SideStore.SideStore.{team_id}"),
+        // A copy of LiveContainer shares apps with it through its group.
+        (_, Some(group)) => format!("{group}.{team_id}"),
+        _ => format!("group.{main_app_id}"),
+    }
+}
+
 pub struct Sideloader {
     team_selection: TeamSelection,
     storage: Box<dyn SideloadingStorage>,
@@ -199,6 +231,7 @@ impl Sideloader {
     /// later, which comes with none, yields a profile that still covers it.
     /// `extra_entitlements` are signed in on top of the profile's (see
     /// [`sign::merge_extra_entitlements`]); None signs with the profile's.
+    /// `app_id_choice` is whose App IDs it's signed with ([`AppIdChoice`]).
     #[allow(clippy::too_many_arguments)]
     pub async fn sign_app(
         &mut self,
@@ -209,6 +242,7 @@ impl Sideloader {
         register_device: Option<(&str, &str)>,
         pairing_file: Option<&[u8]>,
         extra_entitlements: Option<&plist::Dictionary>,
+        app_id_choice: &AppIdChoice,
     ) -> Result<(PathBuf, Option<SpecialApp>), Report> {
         let team = match team {
             Some(t) => t,
@@ -270,20 +304,21 @@ impl Sideloader {
 
             let main_bundle_id = app.main_bundle_id()?;
             let main_app_name = app.main_app_name()?;
-            let main_app_id_str = format!("{}.{}", main_bundle_id, team.team_id);
+            let main_app_id_str = app_id_choice.main_app_id(&main_bundle_id, &team.team_id);
             app.update_bundle_id(&main_bundle_id, &main_app_id_str)?;
 
-            let group_identifier = format!(
-                "group.{}",
-                if Some(SpecialApp::SideStoreLc) == special {
-                    format!("com.SideStore.SideStore.{}", team.team_id)
-                } else {
-                    main_app_id_str.clone()
-                }
-            );
+            let copied_group = app.copied_group();
+            if copied_group.is_some() {
+                app.bundle.app_info.insert(
+                    "PrimaryLiveContainerTeamId".to_string(),
+                    plist::Value::String(team.team_id.clone()),
+                );
+            }
+            let group_identifier =
+                group_name(special.as_ref(), copied_group.as_deref(), &main_app_id_str, &team.team_id);
 
             let (mut app_ids, app_group) = try_join(
-                app.register_app_ids(&mut app_id_session, &team),
+                app.register_app_ids(&mut app_id_session, &team, app_id_choice.per_extension),
                 async {
                     if !app_group {
                         return Ok(None);
@@ -311,7 +346,9 @@ impl Sideloader {
             // refusal of Increased Memory Limit doesn't stop anything here: the
             // profile Apple issues says whether the app has it (an App ID that
             // has it already gets an error back from Apple all the same).
+            // Increased Memory Limit is the app's alone.
             let refusals = try_join_all(app_ids.iter_mut().map(|app_id| {
+                let is_main = app_id.identifier == main_app_id_str;
                 let mut session = app_id_session.clone();
                 let (team, app_group) = (&team, &app_group);
                 async move {
@@ -322,7 +359,7 @@ impl Sideloader {
                             .await?;
                     }
                     let mut refused = None;
-                    if memory_limit != MemoryLimit::Off {
+                    if is_main && memory_limit != MemoryLimit::Off {
                         match session.add_increased_memory_limit(team, app_id).await {
                             Ok(()) => {
                                 info!("Increased Memory Limit enabled for {}", app_id.identifier)
@@ -347,19 +384,20 @@ impl Sideloader {
                 .map(|(_, why)| why);
 
             info!("App IDs configured");
-            Ok::<_, Report>((app, special, group_identifier, main_app_id, main_app_name, memory_limit, memory_refused))
+            app_ids.retain(|app_id| app_id.identifier != main_app_id_str);
+            Ok::<_, Report>((app, special, group_identifier, main_app_id, app_ids, main_app_name, memory_limit, memory_refused))
         };
 
         let (
             (),
             cert_identity,
-            (mut app, special, group_identifier, main_app_id, main_app_name, memory_limit, memory_refused),
+            (mut app, special, group_identifier, main_app_id, extension_app_ids, main_app_name, memory_limit, memory_refused),
         ) = try_join3(registration, certificate, bundle).await?;
 
         // The profile has to come after the device and App IDs are set up; the
         // certificate goes into the bundle meanwhile.
         let dev_session = &mut self.dev_session;
-        let ((), provisioning_profile) = try_join(
+        let ((), (provisioning_profile, extension_profiles)) = try_join(
             async {
                 app.apply_special_app_behavior(
                     &special,
@@ -376,8 +414,15 @@ impl Sideloader {
                 let profile = dev_session
                     .download_team_provisioning_profile(&team, &main_app_id, None)
                     .await?;
-                info!("Acquired provisioning profile");
-                Ok::<_, Report>(profile)
+                let mut extensions = Vec::new();
+                for app_id in &extension_app_ids {
+                    let own = dev_session
+                        .download_team_provisioning_profile(&team, app_id, None)
+                        .await?;
+                    extensions.push((app_id.identifier.clone(), own));
+                }
+                info!("Acquired {} provisioning profile(s)", 1 + extensions.len());
+                Ok::<_, Report>((profile, extensions))
             },
         )
         .await?;
@@ -416,6 +461,7 @@ impl Sideloader {
             &special,
             &team,
             extra_entitlements,
+            &extension_profiles,
         )
         .context("Failed to sign app")?;
 
@@ -446,6 +492,7 @@ impl Sideloader {
                 Some((&device_info.name, &device_info.udid)),
                 pairing_file,
                 None,
+                &AppIdChoice::default(),
             )
             .await?;
 
@@ -540,6 +587,28 @@ mod tests {
         for limit in [Off, Required, Preferred] {
             assert_eq!(limit.for_app(None), limit);
         }
+    }
+
+    #[test]
+    fn whose_app_id_and_group() {
+        use super::{group_name, AppIdChoice};
+        let own = AppIdChoice::default();
+        assert_eq!(own.main_app_id("com.example.app", "TEAM"), "com.example.app.TEAM");
+        let blank = AppIdChoice { identifier: Some("  ".into()), per_extension: true };
+        assert_eq!(blank.main_app_id("com.example.app", "TEAM"), "com.example.app.TEAM");
+        // One the team has is taken whole: Xcode's carry no team ID.
+        let reused = AppIdChoice { identifier: Some("com.other".into()), per_extension: false };
+        assert_eq!(reused.main_app_id("com.example.app", "TEAM"), "com.other");
+
+        assert_eq!(group_name(None, None, "com.other", "TEAM"), "group.com.other");
+        assert_eq!(group_name(Some(&SpecialApp::SideStoreLc), None, "com.kdt.livecontainer.TEAM", "TEAM"),
+                   "group.com.SideStore.SideStore.TEAM");
+        // LiveContainer2 made from it is in the same one.
+        assert_eq!(group_name(Some(&SpecialApp::LiveContainer), Some("group.com.SideStore.SideStore"),
+                              "com.kdt.LiveContainer2.TEAM", "TEAM"),
+                   "group.com.SideStore.SideStore.TEAM");
+        assert_eq!(group_name(Some(&SpecialApp::LiveContainer), None, "com.kdt.livecontainer.TEAM", "TEAM"),
+                   "group.com.kdt.livecontainer.TEAM");
     }
 
     #[test]

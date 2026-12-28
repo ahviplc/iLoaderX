@@ -2151,6 +2151,8 @@ extension IPALibrary {
         var minimumOS: String?
         /// Tells it from another build with the same bundle ID.
         var facts = BuildFacts()
+        /// The team's App ID it's signed as, chosen under Customize.
+        var appID: ReusedAppID?
     }
 
     /// IPAs on disk with their app info, newest first. Two can have the same

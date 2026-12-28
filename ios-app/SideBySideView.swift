@@ -1568,8 +1568,10 @@ final class SideBySideManager: ObservableObject {
         // on it takes the file `setUp` writes into its Documents. No Increased
         // Memory Limit: iLoader X has no use for it, and the SideStore
         // builds and AltStore re-register their App IDs without it. Every app
-        // gets its app group, as on the Install tab.
-        let rc = si_sign_ipa(session, ipa, udid, deviceName, nil, 0, 1, customized?.entitlements, &signed, &error)
+        // gets its app group, as on the Install tab. An App ID of the team's
+        // to reuse isn't offered here: whose team signs is picked later.
+        let rc = si_sign_ipa(session, ipa, udid, deviceName, nil, 0, 1, customized?.entitlements,
+                             nil, customized?.appIDPerExtension == true ? 1 : 0, &signed, &error)
         if rc == 0 {
             let path = signed.map { String(cString: $0) } ?? ""
             signed.map { si_string_free($0) }

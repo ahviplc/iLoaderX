@@ -1079,6 +1079,77 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// An extension with an App ID of its own is signed with that one's
+    /// profile and what it grants; another keeps the app's (isideload's
+    /// change 20). Here because the fixtures are.
+    #[test]
+    fn an_extension_with_its_own_app_id_gets_its_profile() {
+        use isideload::dev::{app_ids::Profile as ApplesProfile, teams::DeveloperTeam};
+        use isideload::sideload::{cert_identity::CertificateIdentity, sign::sign};
+        let root = std::env::temp_dir().join(format!("own-app-ids-{}", std::process::id()));
+        let app = root.join("Test.app");
+        let widget = app.join("PlugIns/Widget.appex");
+        let share = app.join("PlugIns/Share.appex");
+        let id = "org.example.app.TEAM123456";
+        for (dir, id, exe) in [
+            (&app, id.to_string(), "Test"),
+            (&widget, format!("{id}.widget"), "Widget"),
+            (&share, format!("{id}.share"), "Share"),
+        ] {
+            std::fs::create_dir_all(dir).unwrap();
+            let mut info = Dictionary::new();
+            info.insert("CFBundleIdentifier".into(), Value::String(id));
+            info.insert("CFBundleExecutable".into(), Value::String(exe.into()));
+            Value::Dictionary(info).to_file_xml(dir.join("Info.plist")).unwrap();
+            std::fs::write(dir.join(exe), empty_macho()).unwrap();
+        }
+        // The widget's: another name and App ID, of the same length.
+        let mut own = PROFILE.to_vec();
+        for (old, new) in [("Test Ad Hoc", "Own Profile"), ("<string>TEAM123456.*<", "<string>TEAM123456.W<")] {
+            let at = own.windows(old.len()).position(|w| w == old.as_bytes()).unwrap();
+            own[at..at + old.len()].copy_from_slice(new.as_bytes());
+        }
+        let apples = |der: &[u8]| ApplesProfile {
+            encoded_profile: der.to_vec().into(),
+            filename: String::new(),
+            provisioning_profile_id: String::new(),
+            name: String::new(),
+            status: String::new(),
+            r#type: String::new(),
+            distribution_method: String::new(),
+            pro_pro_platorm: None,
+            uuid: String::new(),
+            date_expire: plist::Date::from(SystemTime::now()),
+            managing_app: None,
+            app_id_id: String::new(),
+            is_template_profile: false,
+            is_team_profile: None,
+            is_free_provisioning_profile: None,
+        };
+        let cert = CertificateIdentity {
+            machine_id: String::new(),
+            machine_name: String::new(),
+            private_key: rsa::RsaPrivateKey::from_pkcs8_der(KEY).unwrap(),
+            certificate: rsa::pkcs8::der::Decode::from_der(CERT).unwrap(),
+        };
+        let team = DeveloperTeam { name: None, team_id: "TEAM123456".into(), r#type: None, status: None };
+        let mut bundle = Application::new(app.clone()).unwrap();
+        let extensions = [(format!("{id}.widget"), apples(&own))];
+        sign(&mut bundle, &cert, &apples(PROFILE), &None, &team, None, &extensions).unwrap();
+
+        for (dir, exe, profile, app_id) in [
+            (&app, "Test", PROFILE, "TEAM123456.*"),
+            (&share, "Share", PROFILE, "TEAM123456.*"),
+            (&widget, "Widget", &own[..], "TEAM123456.W"),
+        ] {
+            assert_eq!(std::fs::read(dir.join("embedded.mobileprovision")).unwrap(), profile, "{exe}");
+            let signed = std::fs::read(dir.join(exe)).unwrap();
+            let wanted = format!("<key>application-identifier</key>\n\t<string>{app_id}</string>");
+            assert!(signed.windows(wanted.len()).any(|w| w == wanted.as_bytes()), "{exe} has another App ID");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn dates_read_as_days() {
         assert_eq!(day(UNIX_EPOCH), "1970-01-01");

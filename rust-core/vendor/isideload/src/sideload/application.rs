@@ -20,6 +20,42 @@ use zip::ZipArchive;
 /// Where AltStore looks for its pairing file (`Bundle.pairingFileURL`).
 const ALT_PAIRING_FILE: &str = "ALTPairingFile.dat";
 
+/// The Info.plist key of a LiveContainer copy (LiveContainer2, LiveContainer3)
+/// that iLoader X made: the app group of the one it was made from, without the
+/// team ID (`rust-core/src/lc_copy.rs`).
+pub const COPY_GROUP_KEY: &str = "ILXAppGroup";
+
+/// True for LiveContainer and its copies, com.kdt.LiveContainer2 and 3.
+fn is_live_container(bundle_id: &str) -> bool {
+    let id = bundle_id.to_ascii_lowercase();
+    id.strip_prefix("com.kdt.livecontainer")
+        .is_some_and(|rest| rest.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The bundle ID each app extension of `old` gets when its app moves from
+/// `main` to `new_main`: its own moved with the app's, or for one that isn't
+/// under it, the last part of its own, numbered when another has that
+/// already, as iOS refuses two extensions with one ID (siboot X's).
+pub fn extension_ids(main: &str, new_main: &str, old: &[String]) -> Vec<String> {
+    let under = format!("{main}.");
+    let mut new: Vec<Option<String>> = old
+        .iter()
+        .map(|id| id.strip_prefix(&under).filter(|r| !r.is_empty()).map(|r| format!("{new_main}.{r}")))
+        .collect();
+    for at in 0..old.len() {
+        if new[at].is_some() {
+            continue;
+        }
+        let last = old[at].rsplit('.').next().filter(|l| !l.is_empty()).unwrap_or("extension");
+        let name = format!("{new_main}.{last}");
+        let free = std::iter::once(name.clone())
+            .chain((2..).map(|n| format!("{name}{n}")))
+            .find(|id| !new.iter().flatten().any(|taken| taken == id));
+        new[at] = free;
+    }
+    new.into_iter().flatten().collect()
+}
+
 pub struct Application {
     pub bundle: Bundle,
     unpacked: Unpacked,
@@ -291,7 +327,12 @@ impl Application {
                 ));
             }
         }
-        let bundle = Bundle::new(bundle_path)?;
+        let mut bundle = Bundle::new(bundle_path)?;
+        // A list of the devices the app may go on keeps it off any iPhone the
+        // list doesn't name, even one that runs it: installd refuses it there.
+        if bundle.app_info.remove("UISupportedDevices").is_some() {
+            info!("Left out the app's list of the devices it installs on");
+        }
 
         Ok(Application { bundle, unpacked })
     }
@@ -324,11 +365,26 @@ impl Application {
             return Some(SpecialApp::SideStoreLc);
         }
 
-        if bundle_id == "com.kdt.livecontainer" {
+        if is_live_container(bundle_id) {
             return Some(SpecialApp::LiveContainer);
         }
 
         None
+    }
+
+    /// The app group a copy of LiveContainer shares with the one it was made
+    /// from, without the team ID: [`COPY_GROUP_KEY`], which iLoader X writes
+    /// as it makes the copy (change 20). None for any other app.
+    pub fn copied_group(&self) -> Option<String> {
+        if self.get_special_app() != Some(SpecialApp::LiveContainer) {
+            return None;
+        }
+        self.bundle
+            .app_info
+            .get(COPY_GROUP_KEY)
+            .and_then(|v| v.as_string())
+            .filter(|group| group.starts_with("group."))
+            .map(str::to_string)
     }
 
     pub fn main_bundle_id(&self) -> Result<String, Report> {
@@ -353,27 +409,23 @@ impl Application {
         Ok(str)
     }
 
+    /// Moves the app to `main_app_id_str` and its extensions under it: iOS
+    /// takes an extension only with a bundle ID under its app's.
     pub fn update_bundle_id(
         &mut self,
         main_app_bundle_id: &str,
         main_app_id_str: &str,
     ) -> Result<(), Report> {
-        let extensions = self.bundle.app_extensions_mut();
-        for ext in extensions.iter_mut() {
-            if let Some(id) = ext.bundle_identifier() {
-                if !(id.starts_with(main_app_bundle_id) && id.len() > main_app_bundle_id.len()) {
-                    bail!(SideloadError::InvalidBundle(format!(
-                        "Extension {} is not part of the main app bundle identifier: {}",
-                        ext.bundle_name().unwrap_or("Unknown"),
-                        id
-                    )));
-                } else {
-                    ext.set_bundle_identifier(&format!(
-                        "{}{}",
-                        main_app_id_str,
-                        &id[main_app_bundle_id.len()..]
-                    ));
-                }
+        let old: Vec<String> = self
+            .bundle
+            .app_extensions()
+            .iter()
+            .map(|ext| ext.bundle_identifier().unwrap_or("").to_string())
+            .collect();
+        let new = extension_ids(main_app_bundle_id, main_app_id_str, &old);
+        for ((ext, old), new) in self.bundle.app_extensions_mut().iter_mut().zip(&old).zip(&new) {
+            if !old.is_empty() {
+                ext.set_bundle_identifier(new);
             }
         }
         self.bundle.set_bundle_identifier(main_app_id_str);
@@ -386,12 +438,16 @@ impl Application {
     /// and entitlements, so an App ID of their own would go unused and still
     /// count against a free Apple ID's 10 a week. Upstream's
     /// `ExtensionsBehavior::ReuseMain` (fc7a81a, iLoader 2.4.0).
+    ///
+    /// With `per_extension` each of them gets its own, for an app iOS refuses
+    /// otherwise (change 20).
     pub async fn register_app_ids(
         &self,
         dev_session: &mut DeveloperSession,
         team: &DeveloperTeam,
+        per_extension: bool,
     ) -> Result<Vec<AppId>, Report> {
-        let bundles_with_app_id = [&self.bundle];
+        let bundles_with_app_id = self.bundles_with_app_id(per_extension);
 
         let list_app_ids_response = dev_session
             .list_app_ids(team, None)
@@ -450,6 +506,14 @@ impl Application {
 
         info!("Registered app IDs");
         Ok(app_ids)
+    }
+
+    /// The bundles that are signed with an App ID of their own, the app first.
+    fn bundles_with_app_id(&self, per_extension: bool) -> Vec<&Bundle> {
+        let extensions = self.bundle.app_extensions().iter().filter(|_| per_extension);
+        std::iter::once(&self.bundle)
+            .chain(extensions.filter(|ext| ext.bundle_identifier().is_some()))
+            .collect()
     }
 
     pub async fn apply_special_app_behavior(
@@ -695,6 +759,52 @@ mod tests {
         let mut out = Vec::new();
         plist::to_writer_xml(&mut out, &dict).unwrap();
         out
+    }
+
+    /// Extensions move under the app's new ID; one that isn't under the app's
+    /// own goes there by its last part, never under one that's taken.
+    #[test]
+    fn every_extension_goes_under_its_app() {
+        let old: Vec<String> = ["com.a.Widget", "org.b.Share", "org.c.Widget", "com.a", ""].map(Into::into).into();
+        assert_eq!(
+            extension_ids("com.a", "com.a.TEAM", &old),
+            ["com.a.TEAM.Widget", "com.a.TEAM.Share", "com.a.TEAM.Widget2", "com.a.TEAM.a", "com.a.TEAM.extension"]
+        );
+        let mut app = TestApp::new(&[("CFBundleIdentifier", "org.other")]);
+        app.app.update_bundle_id("org.other", "org.other.TEAM").unwrap();
+        assert_eq!(app.widget_value("CFBundleIdentifier"), Some(&"org.other.TEAM.widget".into()));
+        // With App IDs of their own, the app's comes first.
+        let ids = |own| {
+            app.app.bundles_with_app_id(own).iter().filter_map(|b| b.bundle_identifier()).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(false), ["org.other.TEAM"]);
+        assert_eq!(ids(true), ["org.other.TEAM", "org.other.TEAM.widget"]);
+    }
+
+    /// LiveContainer's copies get what it does, and the app group iLoader X
+    /// noted as it made them.
+    #[test]
+    fn livecontainer_copies() {
+        for (id, special) in [
+            ("com.kdt.livecontainer", true),
+            ("com.kdt.LiveContainer2", true),
+            ("com.kdt.LiveContainer3", true),
+            ("com.kdt.livecontainers", false),
+            ("com.example.app", false),
+        ] {
+            let app = TestApp::new(&[("CFBundleIdentifier", id), (COPY_GROUP_KEY, "group.com.SideStore.SideStore")]);
+            assert_eq!(app.app.get_special_app() == Some(SpecialApp::LiveContainer), special, "{id}");
+            assert_eq!(app.app.copied_group().is_some(), special, "{id}");
+        }
+        let plain = TestApp::new(&[("CFBundleIdentifier", "com.kdt.livecontainer")]);
+        assert_eq!(plain.app.copied_group(), None);
+    }
+
+    /// A list of the devices an app goes on keeps it off the others.
+    #[test]
+    fn leaves_out_the_device_list() {
+        let app = TestApp::new(&[("CFBundleIdentifier", "com.example.app"), ("UISupportedDevices", "iPhone12,1")]);
+        assert_eq!(app.main_value("UISupportedDevices"), None);
     }
 
     /// An IPA with an Apple Watch app and what macOS added (Nightflix's

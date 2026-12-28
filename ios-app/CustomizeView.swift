@@ -23,7 +23,7 @@ struct CustomizeRequest: Identifiable, Equatable {
 
 /// The Customize sheet: before a custom IPA is signed, change its icon, name,
 /// bundle ID and version, leave out frameworks, extensions and injected
-/// libraries, inject tweaks, sign in extra entitlements, and set the
+/// libraries, choose its App IDs, inject tweaks, sign in extra entitlements, and set the
 /// Info.plist switches Feather offers. Install saves the choices for the app's
 /// bundle ID (`IPACustomizationStore`), so a refresh or a newer copy is signed
 /// the same way, and starts the run.
@@ -161,6 +161,7 @@ struct CustomizeView: View {
         Form {
             customization(contents)
             if request.purpose == .install { signing }
+            appIDs(contents)
             advanced(contents)
         }
         .scrollContentBackground(.hidden)
@@ -268,7 +269,9 @@ struct CustomizeView: View {
         let id = text.isEmpty ? original : text
         var lines = [team.map { L("Signing adds your team ID, so it installs as %@.", "\(id).\($0)") }
                      ?? L("Signing adds your team ID to the end, as with every app iLoader X installs.")]
-        if text != original {
+        if let reused = choices.appID {
+            lines = [L("Signed as the App ID %@, chosen under App IDs, it installs as that.", reused.identifier)]
+        } else if text != original {
             lines.append(L("A new identifier installs a separate copy of the app, with its own data, and takes one of your Apple ID's App IDs."))
         }
         return lines.joined(separator: " ")
@@ -350,6 +353,61 @@ struct CustomizeView: View {
         case .paid:    L("Lasts a year")
         case .unknown: nil
         }
+    }
+
+    // MARK: Extensions and App IDs
+
+    /// An imported certificate's profile has the one App ID, and signs all.
+    private var signsWithCertificate: Bool {
+        (request.store == .installs || request.store.forKnownBuilds)
+            && SigningIdentityStore.shared.selected != nil
+    }
+
+    /// An App ID of the team's can stand in for a custom app's own. iLoader X's
+    /// own builds are set up by theirs, and Side by Side's team is picked later.
+    private var offersAppID: Bool {
+        request.store == .installs && !signsWithCertificate
+    }
+
+    @ViewBuilder
+    private func appIDs(_ contents: IPAContents) -> some View {
+        let extensions = contents.extensions.filter { !choices.removedFiles.contains($0.path) }.count
+        if extensions > 0 || contents.hasWatchApp || offersAppID {
+            Section {
+                if extensions > 0 {
+                    Toggle(L("Leave out all extensions"), isOn: $choices.leavesOutExtensions)
+                    if !signsWithCertificate, !choices.leavesOutExtensions {
+                        Toggle(L("An App ID for each extension"), isOn: $choices.appIDPerExtension)
+                    }
+                }
+                if offersAppID {
+                    NavigationLink {
+                        AppIDPage(chosen: $choices.appID)
+                    } label: {
+                        LabeledContent(L("App ID"), value: choices.appID?.identifier ?? L("The app's own"))
+                    }
+                }
+            } header: {
+                Text(extensions > 0 ? L("Extensions") : L("App IDs"))
+            } footer: {
+                Text(appIDsFooter(extensions: extensions, hasWatchApp: contents.hasWatchApp))
+            }
+        }
+    }
+
+    private func appIDsFooter(extensions: Int, hasWatchApp: Bool) -> String {
+        var lines: [String] = []
+        if extensions > 0 {
+            if choices.leavesOutExtensions {
+                lines.append(L("Its widgets, share sheets and other extensions aren't installed."))
+            } else if !signsWithCertificate, choices.appIDPerExtension {
+                lines.append(L("Each extension is signed with a profile of its own, and takes one more of your Apple ID's App IDs: %d here.", extensions))
+            } else if !signsWithCertificate {
+                lines.append(L("Extensions are signed with the app's profile and take no App IDs. If iOS refuses the app that way, or an extension doesn't work, give each its own."))
+            }
+        }
+        if hasWatchApp { lines.append(L("Its Apple Watch app is left out: it can't be sideloaded with the app.")) }
+        return lines.joined(separator: "\n\n")
     }
 
     // MARK: Advanced
@@ -547,6 +605,94 @@ private struct AlternateIconsSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// The team's App IDs, to sign the app as one of them in place of its own: an
+/// app signed so replaces the one that has it, and keeps that one's data.
+private struct AppIDPage: View {
+    @Binding var chosen: ReusedAppID?
+
+    @EnvironmentObject private var manager: EntitlementsManager
+    @EnvironmentObject private var accounts: AccountStore
+    @Environment(Engine.self) private var engine
+
+    private var team: String? {
+        engine.signingTeamID ?? accounts.team(for: accounts.activeAppleID)?.teamId
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                row(L("The app's own"), detail: nil, isChosen: chosen == nil) { chosen = nil }
+                // Kept from before, and not among the ones listed.
+                if let chosen, !manager.apps.contains(where: { $0.identifier == chosen.identifier }) {
+                    row(chosen.identifier, detail: nil, isChosen: true) {}
+                }
+            } footer: {
+                Text(L("Signed as an App ID you have already, the app takes no new one. It replaces the app installed with it, and opens that app's data."))
+            }
+            Section(L("App IDs")) {
+                if manager.hasLoaded {
+                    if manager.apps.isEmpty {
+                        Text(L("This Apple ID has no App IDs yet."))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(manager.apps) { app in
+                        row(app.displayName, detail: app.identifier,
+                            isChosen: chosen?.identifier == app.identifier) {
+                            chosen = ReusedAppID(identifier: app.identifier, knownTeam: team)
+                        }
+                    }
+                } else {
+                    Button { manager.loadApps() } label: {
+                        HStack(spacing: 8) {
+                            if manager.isBusy { ProgressView().controlSize(.small) }
+                            Text(manager.isBusy ? L("Asking Apple") : L("Show your App IDs"))
+                        }
+                    }
+                    .disabled(manager.isBusy)
+                    if let error = manager.lastError {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.negative)
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(AppBackground())
+        .navigationTitle(L("App ID"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func row(_ title: String, detail: String?, isChosen: Bool, pick: @escaping () -> Void) -> some View {
+        Button(action: pick) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if let detail {
+                        Text(detail)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                Spacer(minLength: 8)
+                if isChosen {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(Theme.accent)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .tint(.primary)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 

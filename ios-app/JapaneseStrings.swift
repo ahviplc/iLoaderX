@@ -2404,4 +2404,58 @@ let japaneseStrings: [String: String] = [
         "表示できるアプリがありません。非表示やロック中のアプリ、LiveContainer がコピーと共有しているアプリは表示されません。",
     "Each opens straight in LiveContainer, with JIT on.":
         "それぞれ JIT を有効にして、LiveContainer で直接開きます。",
+
+    // MARK: - Extensions, App IDs, LiveContainer's copies and Update all
+
+    "An App ID for each extension": "拡張機能ごとに App ID を使う",
+    "An App ID for each extension (%d more)": "拡張機能ごとに App ID を使う（あと %d 個）",
+    "An install is already running. Wait for it to finish, then update.":
+        "インストールがすでに実行中です。終わるまで待ってからアップデートしてください。",
+    "Another LiveContainer": "別の LiveContainer",
+    "Couldn't make %@: %@": "%@ を作成できませんでした：%@",
+    "Downloading %@": "%@ をダウンロード中",
+    "Each extension is signed with a profile of its own, and takes one more of your Apple ID's App IDs: %d here.":
+        "拡張機能はそれぞれ専用のプロファイルで署名され、Apple ID の App ID を 1 個ずつ使います。このアプリでは %d 個です。",
+    "Extensions": "拡張機能",
+    "Extensions are signed with the app's profile and take no App IDs. If iOS refuses the app that way, or an extension doesn't work, give each its own.":
+        "拡張機能はアプリのプロファイルで署名され、App ID を使いません。そのために iOS がアプリを拒否する場合や、動かない拡張機能がある場合は、それぞれに App ID を割り当ててください。",
+    "Extensions refused": "拡張機能が拒否されました",
+    "Install without extensions": "拡張機能なしでインストール",
+    "Its Apple Watch app is left out: it can't be sideloaded with the app.":
+        "Apple Watch 用アプリは含まれません。アプリと一緒にサイドロードできないためです。",
+    "Its widgets, share sheets and other extensions aren't installed.":
+        "ウィジェット、共有シートなどの拡張機能はインストールされません。",
+    "Leave out all extensions": "すべての拡張機能を外す",
+    "Nothing was updated.": "何もアップデートされませんでした。",
+    "Runs more of LiveContainer's apps at once: a copy with its own name and icon, without SideStore, that shares its apps. It's made from this LiveContainer and picked as your .ipa. Then tap Install.":
+        "LiveContainer のアプリをより多く同時に動かせます。独自の名前とアイコンを持ち、SideStore を含まず、アプリを共有するコピーです。この LiveContainer から作成され、.ipa として選択されます。そのあと「インストール」をタップしてください。",
+    "Show your App IDs": "App ID を表示",
+    "Signed as an App ID you have already, the app takes no new one. It replaces the app installed with it, and opens that app's data.":
+        "すでに持っている App ID で署名すると、新しい App ID は使われません。その App ID でインストールされているアプリを置き換え、そのアプリのデータを開きます。",
+    "Signed as the App ID %@, chosen under App IDs, it installs as that.":
+        "「App ID」で選んだ App ID %@ で署名され、その ID でインストールされます。",
+    "Signing registers an App ID for the app and one for each extension, as set under Customize. Each counts for 7 days.":
+        "「カスタマイズ」の設定に従い、署名するとアプリに 1 個、拡張機能ごとに 1 個の App ID が登録されます。それぞれ 7 日間カウントされます。",
+    "The app's own": "アプリ自身のもの",
+    "These are downloaded, signed with your Apple ID and installed over the copies on this device, keeping their data: %@.":
+        "次のアプリをダウンロードし、あなたの Apple ID で署名して、この端末にあるコピーに上書きインストールします。データはそのまま残ります：%@。",
+    "These are downloaded, signed with your certificate and installed over the copies on this device, keeping their data: %@.":
+        "次のアプリをダウンロードし、あなたの証明書で署名して、この端末にあるコピーに上書きインストールします。データはそのまま残ります：%@。",
+    "This Apple ID has no App IDs yet.": "この Apple ID にはまだ App ID がありません。",
+    "Update all": "すべてアップデート",
+    "Update all apps?": "すべてのアプリをアップデートしますか？",
+    "Updated %d of %d apps.": "%d／%d 個のアプリをアップデートしました。",
+    "Updated.": "アップデートしました。",
+    "Updating %@": "%@ をアップデート中",
+    "Your choice for %@ is saved. Tap Install again to sign it that way.":
+        "%@ についての選択を保存しました。もう一度「インストール」をタップすると、その方法で署名します。",
+    "iOS refused %@ with its extensions (%@). Install it from the Install tab: under Advanced › Customize › Extensions, give each extension an App ID or leave them out.":
+        "iOS が拡張機能付きの %@ を拒否しました（%@）。「インストール」タブからインストールしてください。「詳細設定 › カスタマイズ › 拡張機能」で、拡張機能ごとに App ID を割り当てるか、拡張機能を外します。",
+    "iOS refused %@ with its extensions signed with the app's profile. Sign it again another way? Your choice is kept for this app's refreshes.":
+        "拡張機能をアプリのプロファイルで署名した %@ を iOS が拒否しました。別の方法で署名し直しますか？選択はこのアプリの更新でも使われます。",
+    "iOS refused %@ with its extensions. Open iLoader X and choose how to go on.":
+        "iOS が拡張機能付きの %@ を拒否しました。iLoader X を開いて、続け方を選んでください。",
+    "iOS refused %@ with its extensions. Sign it again without them? Your choice is kept for this app's refreshes.":
+        "iOS が拡張機能付きの %@ を拒否しました。拡張機能なしで署名し直しますか？選択はこのアプリの更新でも使われます。",
+    "the file its source has isn't this app, so it wasn't kept": "ソースにあるファイルがこのアプリではないため、保存しませんでした",
 ]

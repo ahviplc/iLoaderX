@@ -92,15 +92,16 @@ header says it's a Mach-O executable, dylib or bundle (`is_loadable_macho` in
 `macho.rs`: thin, or a fat file by its first slice), like zsign. The main
 executable is still left out, as it's signed afterwards with the bundle's
 entitlements; a Java class file, which starts with the fat magic, is told apart
-by the architecture count; an object file (`MH_OBJECT`) and a 64-bit fat file,
-which this signer can't sign yet, are sealed as before rather than failing the
-install. The headers are read side by side, as a bundle can hold tens of
+by the architecture count; an object file (`MH_OBJECT`) is sealed as before
+rather than failing the install. A 64-bit fat file (`FAT_MAGIC_64`) was too,
+until 2026-12-28: `macho.rs` reads its header now, signs each slice and writes
+the file with the 32-bit header, which every iOS loads. The headers are read side by side, as a bundle can hold tens of
 thousands of files. Contributed by kzorin52 (iLoader X pull request #2).
 
 Tested by `signs_mach_o_libraries_without_a_dylib_extension` (a thin library
 with no extension; a class file and an object file left as they were) and
 `fat_libraries_and_helper_executables_are_signed_too` (a fat library, a helper
-executable, a 64-bit fat file and files too short for a header) in
+executable, a 64-bit fat file, signed too, and files too short for a header) in
 `bundle.rs`. Not upstream either.
 
 ## Moving to a newer upstream

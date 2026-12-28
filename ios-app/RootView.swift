@@ -173,6 +173,8 @@ struct RootView: View {
         // The Install tab's revoke-and-retry runs through this same manager
         // (declared below the popups, which use it too).
         .environmentObject(certManager)
+        // The Customize sheet lists the App IDs it holds.
+        .environmentObject(entitlementsManager)
         // When the active Apple ID changes, drop all four cached Apple sessions
         // (Side by Side's too, unless it's someone else's) so none is reused for
         // the new account.
@@ -338,6 +340,7 @@ struct RootView: View {
             engine.isRunning ? .attention : nil
         // Waiting on the user: a code to type, steps to follow, a go-ahead.
         case .install(.pairingCode), .install(.liveContainerImport), .install(.appIDCost),
+             .install(.extensionsRefused),
              .install(.vpnSwitch), .install(.link), .pairing(.pairingCode), .pairing(.pairInSettings):
             .attention
         }
@@ -382,7 +385,7 @@ struct RootView: View {
         case .install(.liveContainerImport):
             .installFinished
         // Up on its own, waiting for the go-ahead to sign, or to act on a link.
-        case .install(.appIDCost), .install(.vpnSwitch), .install(.link):
+        case .install(.appIDCost), .install(.extensionsRefused), .install(.vpnSwitch), .install(.link):
             nil
         case .pairing(.pairingCode), .pairing(.pairInSettings):
             .pairingPage

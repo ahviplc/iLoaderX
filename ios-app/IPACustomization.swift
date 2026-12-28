@@ -22,6 +22,13 @@ struct IPACustomization: Codable, Equatable {
     var hasIcon = false
     /// Paths inside the app to leave out, e.g. "Frameworks/Foo.framework".
     var removedFiles: [String] = []
+    /// Leaves out every app extension, those a newer copy of the app adds too.
+    var leavesOutExtensions = false
+    /// Each app extension gets an App ID and a provisioning profile of its own,
+    /// where they share the app's otherwise. Signing with an Apple ID only.
+    var appIDPerExtension = false
+    /// One of the team's App IDs to sign the app as, in place of its own.
+    var appID: ReusedAppID?
     /// Load commands to take out of the main executable, e.g. "@rpath/Tweak.dylib".
     var removedDylibs: [String] = []
     var appearance: Appearance = .standard
@@ -107,6 +114,8 @@ struct IPACustomization: Codable, Equatable {
             out.version = nil
         }
         if out.version == nil { out.versionReplaces = nil }
+        // Left out, extensions need no App IDs.
+        if out.leavesOutExtensions { out.appIDPerExtension = false }
         return out
     }
 
@@ -119,6 +128,9 @@ struct IPACustomization: Codable, Equatable {
         versionReplaces = try c.decodeIfPresent(String.self, forKey: .versionReplaces)
         hasIcon = try c.decodeIfPresent(Bool.self, forKey: .hasIcon) ?? false
         removedFiles = try c.decodeIfPresent([String].self, forKey: .removedFiles) ?? []
+        leavesOutExtensions = try c.decodeIfPresent(Bool.self, forKey: .leavesOutExtensions) ?? false
+        appIDPerExtension = try c.decodeIfPresent(Bool.self, forKey: .appIDPerExtension) ?? false
+        appID = try? c.decodeIfPresent(ReusedAppID.self, forKey: .appID)
         removedDylibs = try c.decodeIfPresent([String].self, forKey: .removedDylibs) ?? []
         appearance = (try? c.decodeIfPresent(Appearance.self, forKey: .appearance)) ?? .standard
         minimumOS = try c.decodeIfPresent(String.self, forKey: .minimumOS)
@@ -133,6 +145,31 @@ struct IPACustomization: Codable, Equatable {
         tweaks = try c.decodeIfPresent([String].self, forKey: .tweaks) ?? []
         injectIntoExtensions = try c.decodeIfPresent(Bool.self, forKey: .injectIntoExtensions) ?? false
         hasEntitlements = try c.decodeIfPresent(Bool.self, forKey: .hasEntitlements) ?? false
+    }
+}
+
+/// An App ID a team has already, which an app is signed as whole: no team ID is
+/// added to it, and it takes none of a free Apple ID's 10 a week.
+struct ReusedAppID: Codable, Hashable {
+    let identifier: String
+    /// The team it belongs to, nil when that isn't known.
+    let teamID: String?
+
+    /// `knownTeam` is the team of the Apple ID that listed it. Without one, the
+    /// App IDs sideloading makes end with theirs: ten upper-case letters and
+    /// digits.
+    init(identifier: String, knownTeam: String?) {
+        self.identifier = identifier
+        let last = identifier.split(separator: ".").last.map(String.init) ?? ""
+        let endsWithTeam = last.count == 10
+            && last.allSatisfy { $0.isASCII && ($0.isUppercase || $0.isNumber) }
+        teamID = knownTeam?.isEmpty == false ? knownTeam : endsWithTeam ? last : nil
+    }
+
+    /// Whether `team` can sign with it: another team can't have the same App ID.
+    func belongs(to team: String?) -> Bool {
+        guard let teamID, let team, !team.isEmpty else { return true }
+        return teamID == team
     }
 }
 
@@ -222,6 +259,14 @@ struct IPACustomizationStore: Equatable {
         try JSONEncoder().encode(customization).write(to: file(bundleID, "json"), options: .atomic)
     }
 
+    /// Changes the choices saved for `bundleID` and nothing kept beside them.
+    func update(bundleID: String, _ change: (inout IPACustomization) -> Void) throws {
+        var customization = load(bundleID: bundleID) ?? IPACustomization()
+        change(&customization)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(customization).write(to: file(bundleID, "json"), options: .atomic)
+    }
+
     func forget(bundleID: String) {
         for ext in ["json", "png", "entitlements", "tweaks"] {
             try? FileManager.default.removeItem(at: file(bundleID, ext))
@@ -283,7 +328,7 @@ struct IPACustomizationStore: Equatable {
                                   name: saved.name ?? info.name,
                                   version: saved.version ?? info.version,
                                   minimumOS: saved.minimumOS ?? info.minimumOS,
-                                  facts: facts)
+                                  facts: facts, appID: saved.appID)
     }
 
     private func file(_ bundleID: String, _ ext: String) -> URL {
@@ -315,6 +360,11 @@ struct IPAContents {
     let minimumOS: String?
     /// The app opens links of its own (`CFBundleURLTypes`).
     let hasURLSchemes: Bool
+    /// It carries an Apple Watch app, which signing leaves out.
+    let hasWatchApp: Bool
+
+    /// The app extensions among `plugIns`.
+    var extensions: [Item] { plugIns.filter { $0.path.hasSuffix(".appex") } }
 
     struct AlternateIcon: Identifiable {
         let name: String
@@ -411,7 +461,48 @@ struct IPAContents {
                            plugIns: items(in: "PlugIns") + items(in: "Extensions", only: "appex"),
                            dylibs: dylibs, systemDylibCount: system,
                            minimumOS: plist["MinimumOSVersion"] as? String,
-                           hasURLSchemes: (plist["CFBundleURLTypes"] as? [Any])?.isEmpty == false)
+                           hasURLSchemes: (plist["CFBundleURLTypes"] as? [Any])?.isEmpty == false,
+                           hasWatchApp: inApp.keys.contains { $0.hasPrefix("Watch/") })
+    }
+}
+
+// MARK: - App extensions
+
+/// The app extensions of an IPA or an unpacked app: they are what installd
+/// refuses some apps for when they're signed with the app's own profile.
+enum AppExtensions {
+    /// The folders iOS looks for them in.
+    static let folders = ["PlugIns", "Extensions"]
+
+    /// The extensions of the `.app` at `app`.
+    static func inside(_ app: URL) -> [URL] {
+        folders.flatMap { folder in
+            ((try? FileManager.default.contentsOfDirectory(at: app.appendingPathComponent(folder),
+                                                           includingPropertiesForKeys: nil)) ?? [])
+                .filter { $0.pathExtension == "appex" }
+        }
+    }
+
+    /// The bundle IDs of the extensions of the IPA at `ipa`, as `choices` leave
+    /// them before signing: without the ones left out, and moved with the app's
+    /// own when it's changed. Blocking.
+    static func bundleIDs(inIPA ipa: URL, app: String, choices: IPACustomization?) -> [String] {
+        guard choices?.leavesOutExtensions != true,
+              let files = IPALibrary.archiveFiles(at: ipa) else { return [] }
+        let removed = Set(choices?.removedFiles ?? [])
+        let plists = files.filter { file in
+            let parts = file.path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+            return parts.count == 5 && parts[0] == "Payload" && parts[1].hasSuffix(".app")
+                && folders.contains(parts[2]) && parts[3].hasSuffix(".appex") && parts[4] == "Info.plist"
+                && !removed.contains("\(parts[2])/\(parts[3])")
+        }
+        return plists.compactMap { file in
+            guard let data = IPALibrary.contents(of: file, in: ipa),
+                  let plist = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
+                  let id = plist["CFBundleIdentifier"] as? String else { return nil }
+            guard let new = choices?.bundleID, id.hasPrefix(app + ".") else { return id }
+            return new + id.dropFirst(app.count)
+        }
     }
 }
 
@@ -427,11 +518,12 @@ enum IPACustomizer {
     }
 
     /// Unpacks the IPA at `ipa` and changes it as `store` keeps for its app,
-    /// returning the `.app` to sign and the entitlements file to sign it
-    /// with; nil when nothing is kept for it, and the IPA is signed as it is.
-    /// Blocking: the sign queues call it.
-    static func prepare(ipa: String, store: IPACustomizationStore,
-                        log: (String) -> Void) throws -> (app: String, entitlements: String?)? {
+    /// returning the `.app` to sign, the entitlements file to sign it with, and
+    /// the App IDs `team` signs it with; nil when nothing is kept for it, and
+    /// the IPA is signed as it is. Blocking: the sign queues call it.
+    static func prepare(ipa: String, store: IPACustomizationStore, team: String? = nil,
+                        log: (String) -> Void) throws
+        -> (app: String, entitlements: String?, appID: String?, appIDPerExtension: Bool)? {
         let url = URL(fileURLWithPath: ipa)
         guard let (info, customization) = store.applicable(to: url) else { return nil }
         log("Changing \(info.name) before signing, as set under Customize …")
@@ -456,7 +548,17 @@ enum IPACustomizer {
         }
         let entitlements = store.entitlements(bundleID: info.bundleID, customization)
         if let entitlements { log("Customize: signing with the entitlements in \(entitlements.lastPathComponent).") }
-        return (appPath, entitlements?.path)
+        var appID: String?
+        if let reused = customization.appID {
+            if reused.belongs(to: team) {
+                appID = reused.identifier
+                log("Customize: signing with the App ID \(reused.identifier).")
+            } else {
+                log("Customize: \(reused.identifier) is another team's App ID, so the app is signed with its own.")
+            }
+        }
+        if customization.appIDPerExtension { log("Customize: an App ID for each extension.") }
+        return (appPath, entitlements?.path, appID, customization.appIDPerExtension)
     }
 
     /// Applies `c` to the `.app` at `app`, with `icon` as its new icon when
@@ -476,6 +578,13 @@ enum IPACustomizer {
                   fm.fileExists(atPath: target.path) else { continue }
             try fm.removeItem(at: target)
             done.append("removed \(path)")
+        }
+        if c.leavesOutExtensions {
+            let extensions = AppExtensions.inside(app)
+            for url in extensions { try fm.removeItem(at: url) }
+            if !extensions.isEmpty {
+                done.append("removed \(extensions.count) extension\(extensions.count == 1 ? "" : "s")")
+            }
         }
 
         if let newID = c.bundleID, let oldID = info["CFBundleIdentifier"] as? String, newID != oldID {

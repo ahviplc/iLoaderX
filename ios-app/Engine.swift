@@ -57,7 +57,8 @@ struct Guide: Hashable {
 /// What signing a custom IPA costs in App IDs, shown before it's signed.
 struct AppIDCost: Hashable {
     /// The App IDs signing would register: the app's, if the Apple ID doesn't
-    /// have it yet. Extensions are signed with the app's profile and need none.
+    /// have it yet. Extensions are signed with the app's profile and need none,
+    /// unless Customize gives each its own.
     let newIDs: [String]
     /// How many more Apple allows now; nil when it doesn't say.
     let available: Int?
@@ -65,12 +66,31 @@ struct AppIDCost: Hashable {
     let limit: Int?
     /// When the soonest of the Apple ID's App IDs expires, freeing its slot.
     let nextExpiry: Date?
+    /// Each extension gets an App ID of its own, as set under Customize.
+    var isPerExtension = false
 
     var cost: Int { newIDs.count }
     /// False when Apple says too few are left: signing would stop with 9120.
     var isAffordable: Bool { available.map { cost <= $0 } ?? true }
     /// What's left once this install has registered its App IDs.
     var remainingAfter: Int? { available.map { Swift.max(0, $0 - cost) } }
+}
+
+/// iOS refused an app signed with one profile for all of it, extensions
+/// included: what the Install tab asks before it signs it another way.
+struct ExtensionRefusal: Hashable {
+    let app: String
+    /// How many extensions it has.
+    let extensions: Int
+    /// What iOS answered.
+    let reason: String
+    /// An App ID for each extension hasn't been tried, and an Apple ID signs.
+    let canGiveAppIDs: Bool
+
+    enum Answer {
+        case appIDPerExtension
+        case withoutExtensions
+    }
 }
 
 /// A step failure carrying a user-facing message.
@@ -850,6 +870,11 @@ final class Engine {
     private(set) var appIDCost: AppIDCost?
     /// Resumed with the answer to `appIDCost`: true to sign and install.
     @ObservationIgnored private var appIDCostReply: CheckedContinuation<Bool, Never>?
+    /// The app iOS refused with its extensions, while a run waits to be told
+    /// how to go on.
+    private(set) var extensionRefusal: ExtensionRefusal?
+    /// Resumed with the answer to `extensionRefusal`; nil stops the run.
+    @ObservationIgnored private var extensionRefusalReply: CheckedContinuation<ExtensionRefusal.Answer?, Never>?
     /// True while a run waits for the user to switch to their own VPN
     /// (`pausesForVPNSwitch`).
     private(set) var vpnSwitchPrompt = false
@@ -995,6 +1020,7 @@ final class Engine {
             self.liveContainerImportClosed = false
             self.certConflict = false
             self.appIDCost = nil
+            self.extensionRefusal = nil
             self.vpnSwitchPrompt = false
             self.madeiraHandoff = MadeiraHandoff()
             self.altStoreHoldsPairing = false
@@ -1221,7 +1247,8 @@ final class Engine {
                 let prepared = await devicePreparation?.value
                 let staged = await prestage?.value
                 try Task.checkCancellation()
-                try await install(prestaged: staged)
+                try await installAskingAboutExtensions(prestaged: staged, accountConfig: accountConfig,
+                                                       leavesApple: switchesVPN)
                 try await writePairing(accountConfig: accountConfig, prepared: prepared)
                 finishSuccess()
                 outcome = .installed
@@ -1263,7 +1290,6 @@ final class Engine {
     /// on the imported IPA, its choices saved in the store its signing reads
     /// (`IPACustomizationStore.forInstall(of:)`), and Install signs with them
     /// without asking again.
-    @MainActor
     func customizeSelectedBuild() async {
         let src = installSource
         guard !isRunning, !isPreparingBuildCustomize else { return }
@@ -1276,36 +1302,123 @@ final class Engine {
             customizeRequest = CustomizeRequest(ipa: ipa, store: .forInstall(of: ipa), purpose: .save)
             return
         }
-        let channel = selectedChannel
-        let version = selectedVersion
         isPreparingBuildCustomize = true
         buildCustomizeError = nil
         defer { isPreparingBuildCustomize = false }
         let url: URL
-        if let p = downloadedIPAPath, downloadedSource == src, downloadedChannel == channel,
-           downloadedVersion == version?.tag, FileManager.default.fileExists(atPath: p) {
-            url = URL(fileURLWithPath: p)
-        } else if version == nil, let onDisk = IPALibrary.entry(source: src, channel: channel) {
-            url = onDisk.url
-        } else if let version, let cached = IPALibrary.pickedDownload(version.tag, source: src, channel: channel) {
-            url = cached
-        } else {
-            do {
-                log("Customize: fetching \(buildName(src, channel, version)) to show it …")
-                let path = try await downloadBuild(source: src, channel: channel, version: version)
-                url = URL(fileURLWithPath: path)
-                // The next install takes this copy rather than fetching it again.
-                adopt(url, source: src, channel: channel, version: version?.tag)
-            } catch {
-                if Task.isCancelled { return }
-                buildCustomizeError = L("Couldn't download %@: %@", src.displayName, short(error))
-                log("⛔️ Customize: \(buildCustomizeError ?? "")")
-                return
-            }
+        do {
+            guard let fetched = try await selectedBuildIPA(for: "Customize") else { return }
+            url = fetched
+        } catch {
+            buildCustomizeError = error.localizedDescription
+            return
         }
         // Changed or picked by another run in the meantime.
         guard installSource == src, !isRunning else { return }
         customizeRequest = CustomizeRequest(ipa: url, store: .knownBuilds, purpose: .save)
+    }
+
+    /// The IPA of the build picked on the Install tab, fetched when no copy is
+    /// at hand; nil once cancelled. Its error says that it couldn't be
+    /// downloaded. `purpose` is for the log.
+    @MainActor
+    private func selectedBuildIPA(for purpose: String) async throws -> URL? {
+        let src = installSource
+        let channel = selectedChannel
+        let version = selectedVersion
+        if let p = downloadedIPAPath, downloadedSource == src, downloadedChannel == channel,
+           downloadedVersion == version?.tag, FileManager.default.fileExists(atPath: p) {
+            return URL(fileURLWithPath: p)
+        } else if version == nil, let onDisk = IPALibrary.entry(source: src, channel: channel) {
+            return onDisk.url
+        } else if let version, let cached = IPALibrary.pickedDownload(version.tag, source: src, channel: channel) {
+            return cached
+        } else {
+            do {
+                log("\(purpose): fetching \(buildName(src, channel, version)) to show it …")
+                let path = try await downloadBuild(source: src, channel: channel, version: version)
+                let url = URL(fileURLWithPath: path)
+                // The next install takes this copy rather than fetching it again.
+                adopt(url, source: src, channel: channel, version: version?.tag)
+                return url
+            } catch {
+                if Task.isCancelled { return nil }
+                let message = L("Couldn't download %@: %@", src.displayName, short(error))
+                log("⛔️ \(purpose): \(message)")
+                throw EngineError.message(message)
+            }
+        }
+    }
+
+    // MARK: LiveContainer's copies
+
+    /// The copies LiveContainer makes of itself, to run more of its apps at once.
+    static let liveContainerCopies = ["LiveContainer2", "LiveContainer3"]
+
+    /// The copy being made, by name.
+    private(set) var makingLiveContainerCopy: String?
+    /// Why the last copy couldn't be made, shown under its buttons.
+    private(set) var liveContainerCopyError: String?
+
+    /// True when the app picked on the Install tab is LiveContainer, with
+    /// SideStore in it or not.
+    var canCopyLiveContainer: Bool {
+        if installSource == .liveContainer { return true }
+        guard installSource == .custom, let id = customIPAApp?.bundleID else { return false }
+        return Self.isLiveContainer(bundleID: id)
+    }
+
+    /// LiveContainer's own bundle ID, as published or with a team ID. Its copies
+    /// have others.
+    static func isLiveContainer(bundleID: String) -> Bool {
+        bundleID == "com.kdt.livecontainer" || bundleID.hasPrefix("com.kdt.livecontainer.")
+    }
+
+    /// Makes `name`, LiveContainer2 or LiveContainer3, from the LiveContainer
+    /// picked, as LiveContainer makes them itself, and picks it as the custom
+    /// IPA. It shares apps with the one it's made from.
+    @MainActor
+    func makeLiveContainerCopy(_ name: String) async {
+        let src = installSource
+        guard canCopyLiveContainer, !isRunning, !isImportingIPA, !isPreparingBuildCustomize,
+              makingLiveContainerCopy == nil else { return }
+        makingLiveContainerCopy = name
+        liveContainerCopyError = nil
+        defer { makingLiveContainerCopy = nil }
+        do {
+            let original = src == .custom ? IPALibrary.customImport()?.url : try await selectedBuildIPA(for: name)
+            guard let original else { return }
+            log("Making \(name) from \(original.lastPathComponent) …")
+            let dest = try await Task.detached(priority: .userInitiated) {
+                try Self.writeLiveContainerCopy(name, of: original)
+            }.value
+            // Changed, or picked by a run, in the meantime: it's there to pick.
+            if installSource == src, !isRunning { installSource = .custom }
+            if downloadedSource == .custom { downloadedIPAPath = nil }
+            showCustomImport(dest)
+            clearStartGuide()
+            log("\(name) is ready to install.")
+        } catch {
+            liveContainerCopyError = error.localizedDescription
+            log("⛔️ \(name): \(error.localizedDescription)")
+        }
+    }
+
+    /// Writes the copy and imports it, beside the other apps' IPAs. Blocking.
+    private static func writeLiveContainerCopy(_ name: String, of original: URL) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("lc-copy-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let copy = folder.appendingPathComponent(name).appendingPathExtension("ipa")
+        var error: UnsafeMutablePointer<CChar>?
+        let rc = si_livecontainer_copy(original.path, name, copy.path, &error)
+        guard rc == 0 else {
+            let msg = error.map { String(cString: $0) } ?? "rc=\(rc)"
+            error.map { si_string_free($0) }
+            throw EngineError.message(L("Couldn't make %@: %@", name, msg))
+        }
+        return try IPALibrary.replaceCustomImport(with: copy)
     }
 
     /// True when Advanced › Customize has choices saved for `source`.
@@ -1358,6 +1471,8 @@ final class Engine {
         case liveContainerImport
         /// What signing an imported IPA costs in App IDs, before it's signed.
         case appIDCost(AppIDCost)
+        /// iOS refused the app because of its extensions: how to sign it again.
+        case extensionsRefused(ExtensionRefusal)
         /// A `iloaderx://` link, asking before it's acted on.
         /// The wait for the user's own VPN, with "Pause to switch VPNs" on.
         case vpnSwitch
@@ -1377,6 +1492,7 @@ final class Engine {
             guard isWaitingOnUser else { return [] }
             return [pairingPIN.map(Popup.pairingCode), guide.map(Popup.guide),
                     appIDCost.map(Popup.appIDCost),
+                    extensionRefusal.map(Popup.extensionsRefused),
                     vpnSwitchPrompt ? Popup.vpnSwitch : nil].compactMap { $0 }
         }
         // A link that came in during a run asks once the run is over.
@@ -1408,8 +1524,8 @@ final class Engine {
     /// True for a popup the run is waiting on: closing it cancels the install.
     func blocks(_ popup: Popup) -> Bool {
         switch popup {
-        case .pairingCode, .guide, .appIDCost, .vpnSwitch: return isWaitingOnUser
-        default:                                           return false
+        case .pairingCode, .guide, .appIDCost, .extensionsRefused, .vpnSwitch: return isWaitingOnUser
+        default:                                                               return false
         }
     }
 
@@ -1432,6 +1548,7 @@ final class Engine {
         case .error:               lastError = nil
         case .liveContainerImport: liveContainerImportClosed = true
         case .appIDCost:           appIDCost = nil
+        case .extensionsRefused:   extensionRefusal = nil
         case .vpnSwitch:           answerVPNSwitch(false)
         case .link:                answerLink(false)
         }
@@ -2962,8 +3079,8 @@ final class Engine {
     /// Shows what signing the imported IPA costs in App IDs and how many the
     /// Apple ID has left, and waits for the go-ahead. Signing registers one for
     /// the app if the Apple ID doesn't have it yet (its extensions are signed
-    /// with the app's profile and need none), and a free Apple ID gets 10 a
-    /// week. If Apple can't be asked, signing goes ahead: it asks the same
+    /// with the app's profile and need none, unless Customize gives each its
+    /// own), and a free Apple ID gets 10 a week. If Apple can't be asked, signing goes ahead: it asks the same
     /// thing first and stops on a shortfall itself.
     @MainActor
     private func confirmAppIDCost() async throws {
@@ -2971,15 +3088,22 @@ final class Engine {
         guard runIdentity == nil, hasAppleSession, let ipa = downloadedIPAPath else { return }
         // As the Customize sheet left it: a new bundle ID is a new App ID.
         let ipaURL = URL(fileURLWithPath: ipa)
-        guard let bundleID = IPALibrary.appInfo(at: ipaURL)
-                .map({ IPACustomizationStore.forInstall(of: ipaURL).effectiveInfo(of: $0, ipa: ipaURL).bundleID }) else {
+        guard let info = IPALibrary.appInfo(at: ipaURL) else {
             log("⚠️ Couldn't read the IPA's bundle ID, so its App ID cost isn't known; signing goes ahead.")
             return
         }
+        let choices = IPACustomizationStore.forInstall(of: ipaURL).applicable(to: ipaURL)?.customization
+        let bundleID = choices?.bundleID ?? info.bundleID
+        let appID = choices?.appID.flatMap { $0.belongs(to: signingTeamID) ? $0.identifier : nil }
+        let isPerExtension = choices?.appIDPerExtension == true
         setStep(.sign, .active)
         let cost: AppIDCost
         do {
-            cost = try await withAppleSession { try self.performAppIDQuota(session: $0, bundleID: bundleID) }
+            cost = try await withAppleSession {
+                let extensions = isPerExtension
+                    ? AppExtensions.bundleIDs(inIPA: ipaURL, app: info.bundleID, choices: choices) : []
+                return try self.performAppIDQuota(session: $0, bundleID: bundleID, appID: appID, extensions: extensions)
+            }
         } catch {
             log("⚠️ Couldn't check this Apple ID's App IDs (\(short(error))); signing goes ahead.")
             return
@@ -3048,7 +3172,8 @@ final class Engine {
         if !proceed { cancelOneClick() }
     }
 
-    private func performAppIDQuota(session: OpaquePointer, bundleID: String) throws -> AppIDCost {
+    private func performAppIDQuota(session: OpaquePointer, bundleID: String, appID: String?,
+                                   extensions: [String]) throws -> AppIDCost {
         struct Quota: Decodable {
             let new_ids: [String]
             let available: Int?
@@ -3057,7 +3182,8 @@ final class Engine {
         }
         var json: UnsafeMutablePointer<CChar>?
         var error: UnsafeMutablePointer<CChar>?
-        let rc = si_appid_quota(session, bundleID, &json, &error)
+        let rc = si_appid_quota(session, bundleID, appID,
+                                extensions.isEmpty ? nil : extensions.joined(separator: "\n"), &json, &error)
         guard rc == 0 else {
             let msg = error.map { String(cString: $0) } ?? "rc=\(rc)"
             error.map { si_string_free($0) }
@@ -3067,7 +3193,8 @@ final class Engine {
         json.map { si_string_free($0) }
         let quota = try JSONDecoder().decode(Quota.self, from: Data(text.utf8))
         return AppIDCost(newIDs: quota.new_ids, available: quota.available, limit: quota.max,
-                         nextExpiry: quota.next_expiry.map(Date.init(timeIntervalSince1970:)))
+                         nextExpiry: quota.next_expiry.map(Date.init(timeIntervalSince1970:)),
+                         isPerExtension: !extensions.isEmpty)
     }
 
     @MainActor
@@ -3210,8 +3337,10 @@ final class Engine {
     private func performSign(session: OpaquePointer, ipa: String, udid: String, deviceName: String,
                              pairingFilePath: String, forMadeira: Bool,
                              opensSignedIn: Bool = false) throws -> String {
-        // As the Customize sheet left it: changed, and with its entitlements.
-        let customized = try IPACustomizer.prepare(ipa: ipa, store: .forInstall(of: URL(fileURLWithPath: ipa))) {
+        // As the Customize sheet left it: changed, and with its entitlements
+        // and App IDs.
+        let customized = try IPACustomizer.prepare(ipa: ipa, store: .forInstall(of: URL(fileURLWithPath: ipa)),
+                                                   team: signingTeamID) {
             log($0)
         }
         var ipa = customized?.app ?? ipa
@@ -3225,7 +3354,8 @@ final class Engine {
         var error: UnsafeMutablePointer<CChar>?
         // Memory limit: 1 = required, 2 = where it's safe (see sideinstaller.h).
         let rc = si_sign_ipa(session, ipa, udid, deviceName, pairingFilePath,
-                             forMadeira ? 1 : 2, forMadeira ? 0 : 1, customized?.entitlements, &signed, &error)
+                             forMadeira ? 1 : 2, forMadeira ? 0 : 1, customized?.entitlements,
+                             customized?.appID, customized?.appIDPerExtension == true ? 1 : 0, &signed, &error)
         if rc == 0 {
             let path = signed.map { String(cString: $0) } ?? ""
             signed.map { si_string_free($0) }
@@ -3327,7 +3457,87 @@ final class Engine {
             || m.contains("maximum number of apps for free development profiles")
     }
 
+    /// Detect installd refusing an app for how it's signed (its signature,
+    /// entitlements, identifiers, profile or extensions), which an app whose
+    /// extensions share its profile can run into: BariStore's list of words.
+    static func isSigningRefusal(_ raw: String) -> Bool {
+        let m = raw.lowercased()
+        return !isAppLimitError(m)
+            && ["verif", "entitlement", "identifier", "profile", "signature", "plugin", "extension", "appex"]
+                .contains { m.contains($0) }
+    }
+
     // MARK: Step 7 — install over AFC + installation_proxy
+
+    /// Installs the signed app. When iOS refuses it with extensions signed with
+    /// its own profile, asks whether to give each an App ID or leave them out,
+    /// keeps the answer with the app's Customize choices, and signs and
+    /// installs it that way. With `leavesApple`, the run has given up the VPN
+    /// it reaches Apple with, so the next one signs it.
+    @MainActor
+    private func installAskingAboutExtensions(prestaged: DeviceConnection.PrestagedBundle?,
+                                              accountConfig: Task<String?, Never>,
+                                              leavesApple: Bool) async throws {
+        var staged = prestaged
+        while true {
+            do {
+                return try await install(prestaged: staged)
+            } catch let error as DeviceConnection.FFIError where Self.isSigningRefusal(error.message) {
+                guard let ipaPath = downloadedIPAPath, let signed = signedAppPath else { throw error }
+                let extensions = AppExtensions.inside(URL(fileURLWithPath: signed)).count
+                let ipa = URL(fileURLWithPath: ipaPath)
+                guard extensions > 0, let info = IPALibrary.appInfo(at: ipa) else { throw error }
+                let store = IPACustomizationStore.forInstall(of: ipa)
+                let tried = store.applicable(to: ipa)?.customization.appIDPerExtension == true
+                log("iOS refused \(info.name) with its \(extensions) extension(s): \(error.message)")
+                guard let answer = try await askAboutExtensions(ExtensionRefusal(
+                    app: signedDisplayName ?? info.name, extensions: extensions, reason: error.message,
+                    canGiveAppIDs: runIdentity == nil && !tried)) else { throw error }
+                try store.update(bundleID: info.bundleID) { choices in
+                    switch answer {
+                    case .appIDPerExtension: choices.appIDPerExtension = true
+                    case .withoutExtensions: choices.leavesOutExtensions = true
+                    }
+                }
+                log("Customize: \(info.name) is signed \(answer == .appIDPerExtension ? "with an App ID for each extension" : "without its extensions") from now on.")
+                if leavesApple, runIdentity == nil {
+                    throw EngineError.message(ErrorHelp.explained(L("Your choice for %@ is saved. Tap Install again to sign it that way.", info.name)))
+                }
+                // Built from the copy about to go.
+                _ = await accountConfig.value
+                setStep(.install, .pending)
+                discardSignedApp()
+                try await signApp()
+                try Task.checkCancellation()
+                staged = nil
+            }
+        }
+    }
+
+    /// Puts up `refusal`'s popup and waits for the answer; nil leaves the app
+    /// as iOS refused it.
+    @MainActor
+    private func askAboutExtensions(_ refusal: ExtensionRefusal) async throws -> ExtensionRefusal.Answer? {
+        extensionRefusal = refusal
+        setStep(.install, .waiting)
+        let answer = await withTaskCancellationHandler {
+            await withCheckedContinuation { extensionRefusalReply = $0 }
+        } onCancel: {
+            Task { @MainActor in self.answerExtensionRefusal(nil) }
+        }
+        extensionRefusal = nil
+        try Task.checkCancellation()
+        setStep(.install, .active)
+        return answer
+    }
+
+    /// Answers the popup about an app's extensions. Does nothing once answered.
+    @MainActor
+    func answerExtensionRefusal(_ answer: ExtensionRefusal.Answer?) {
+        guard let reply = extensionRefusalReply else { return }
+        extensionRefusalReply = nil
+        reply.resume(returning: answer)
+    }
 
     @MainActor
     private func install(prestaged: DeviceConnection.PrestagedBundle? = nil) async throws {
@@ -3430,8 +3640,9 @@ final class Engine {
                     try self.dial(ip: ip, path: rpPath)
                     // What the Customize sheet leaves out needn't go over.
                     let ipaURL = URL(fileURLWithPath: ipa)
-                    let leftOut = IPACustomizationStore.forInstall(of: ipaURL).applicable(to: ipaURL)?
-                        .customization.removedFiles ?? []
+                    let choices = IPACustomizationStore.forInstall(of: ipaURL).applicable(to: ipaURL)?.customization
+                    let leftOut = (choices?.removedFiles ?? [])
+                        + (choices?.leavesOutExtensions == true ? AppExtensions.folders : [])
                     let staged = try self.connection.prestageUnsignedBundle(ipaPath: ipa, leavingOut: leftOut)
                     self.log(String(format: "Staged %d files signing won't change, straight from the IPA, in %.2f s.",
                                     staged.files.count, Date().timeIntervalSince(started)))
@@ -5523,6 +5734,11 @@ final class Engine {
             }
         } catch let lost as DeviceConnection.InstallUnconfirmed {
             try await confirmInstall(lost, ip: ip, path: path)
+        } catch let error as DeviceConnection.FFIError
+            where Self.isSigningRefusal(error.message) && !AppExtensions.inside(URL(fileURLWithPath: signed)).isEmpty {
+            log("iOS refused \(name) with its extensions: \(error.message)")
+            throw EngineError.message(L("iOS refused %@ with its extensions (%@). Install it from the Install tab: under Advanced › Customize › Extensions, give each extension an App ID or leave them out.",
+                                        name, error.message))
         }
         // The IPA may be a newer download than the copy it replaced.
         if let installed {

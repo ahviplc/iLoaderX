@@ -774,6 +774,9 @@ struct ContentView: View {
                         // Install signs with it without asking.
                         customizeOption
                     }
+                    if engine.canCopyLiveContainer {
+                        liveContainerCopyOption
+                    }
                     if engine.canSelfPair {
                         pairingFileOption
                     }
@@ -852,6 +855,45 @@ struct ContentView: View {
         // The nightly tag names no version, so it isn't repeated.
         guard let latest, latest.tag != "nightly" else { return L("Latest") }
         return L("Latest (%@)", latest.title)
+    }
+
+    /// LiveContainer2 and LiveContainer3, made from the LiveContainer picked as
+    /// it makes them itself, and then picked as the custom IPA.
+    private var liveContainerCopyOption: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(L("Another LiveContainer"), systemImage: "plus.square.on.square")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                ForEach(Engine.liveContainerCopies, id: \.self) { name in
+                    Button {
+                        Task { await engine.makeLiveContainerCopy(name) }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if engine.makingLiveContainerCopy == name { ProgressView().controlSize(.small) }
+                            Text(name)
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(SecondaryButtonStyle(), sound: .tap)
+                }
+            }
+            .disabled(engine.isRunning || engine.isImportingIPA || engine.isPreparingBuildCustomize
+                      || engine.makingLiveContainerCopy != nil)
+            Text(L("Runs more of LiveContainer's apps at once: a copy with its own name and icon, without SideStore, that shares its apps. It's made from this LiveContainer and picked as your .ipa. Then tap Install."))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let error = engine.liveContainerCopyError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.negative)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     /// Customize for SideStore, LiveContainer + SideStore, Madeira, AltStore
@@ -1109,6 +1151,8 @@ struct InstallPopup: View {
             guidePopup(Guides.liveContainerImport)
         case .appIDCost(let cost):
             appIDCostPopup(cost)
+        case .extensionsRefused(let refusal):
+            extensionsRefusedPopup(refusal)
         case .vpnSwitch:
             vpnSwitchPopup
         case .link(let link):
@@ -1245,6 +1289,50 @@ struct InstallPopup: View {
         }
     }
 
+    // MARK: Extensions refused
+
+    /// iOS refused the app with its extensions signed with its own profile:
+    /// sign it with more App IDs, without them, or stop there.
+    private func extensionsRefusedPopup(_ refusal: ExtensionRefusal) -> some View {
+        PopupCard(title: L("Extensions refused"), systemImage: "puzzlepiece.extension",
+                  tint: Theme.warning, onClose: close) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(refusal.canGiveAppIDs
+                     ? L("iOS refused %@ with its extensions signed with the app's profile. Sign it again another way? Your choice is kept for this app's refreshes.", refusal.app)
+                     : L("iOS refused %@ with its extensions. Sign it again without them? Your choice is kept for this app's refreshes.", refusal.app))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(refusal.reason)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(spacing: 12) {
+                    if refusal.canGiveAppIDs {
+                        Button { engine.answerExtensionRefusal(.appIDPerExtension) } label: {
+                            Text(L("An App ID for each extension (%d more)", refusal.extensions))
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                    }
+                    Button { engine.answerExtensionRefusal(.withoutExtensions) } label: {
+                        Text(L("Install without extensions"))
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(SecondaryButtonStyle(), sound: .tap)
+                    // Ends the run with what iOS answered.
+                    Button(role: .cancel) { engine.answerExtensionRefusal(nil) } label: {
+                        Text(L("Cancel"))
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(SecondaryButtonStyle(), sound: .tap)
+                }
+            }
+        }
+    }
+
     /// One number in the App ID cost popup, with what it counts.
     private func appIDTile(_ label: String, _ value: String, tint: Color) -> some View {
         VStack(spacing: 4) {
@@ -1279,7 +1367,9 @@ struct InstallPopup: View {
         if cost.cost == 0 {
             return L("Your Apple ID already has every App ID this app needs, so installing it uses none.")
         }
-        let base = L("Signing registers one App ID for the app, and its extensions share it. It counts for 7 days.")
+        let base = cost.isPerExtension
+            ? L("Signing registers an App ID for the app and one for each extension, as set under Customize. Each counts for 7 days.")
+            : L("Signing registers one App ID for the app, and its extensions share it. It counts for 7 days.")
         guard let limit = cost.limit else { return base }
         return base + " " + L("This Apple ID can register %d a week.", limit)
     }

@@ -138,6 +138,11 @@ lzma-rs = "0.3"
 ruzstd = "0.9"
 bzip2 = "0.6"  # its default backend, libbz2-rs-sys, is pure Rust too
 
+# Making LiveContainer2 and 3 from LiveContainer's IPA (`lc_copy.rs`). Both
+# already in the tree via isideload at these versions.
+zip = { version = "8.3", default-features = false, features = ["deflate"] }
+uuid = { version = "1.20.0", features = ["v4"] }
+
 # Signing with an imported certificate and provisioning profile
 # (`identity.rs`): isideload's signer, called directly since nothing is asked
 # of Apple. The same crate isideload signs with, patched below.

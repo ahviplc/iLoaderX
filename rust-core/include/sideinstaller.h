@@ -391,6 +391,10 @@ int32_t si_signin_identities(void);
 // the provisioning profile's, all but the App ID and team, with team prefixes
 // moved to the signing team. An entitlement the profile doesn't grant stops the
 // app installing. Pass NULL/empty to sign with the profile's alone.
+// `app_id` is one of the team's App IDs to sign the app as, whole, in place of
+// its bundle ID and the team's ID; NULL/empty for the latter. A non-zero
+// `app_id_per_extension` gives every app extension an App ID and a profile of
+// its own, where zero signs them all with the app's.
 int32_t si_sign_ipa(SignSession *session,
                     const char *ipa_path,
                     const char *udid,
@@ -399,6 +403,8 @@ int32_t si_sign_ipa(SignSession *session,
                     int32_t memory_limit,
                     int32_t app_group,
                     const char *entitlements_path,
+                    const char *app_id,
+                    int32_t app_id_per_extension,
                     char **out_signed_path,
                     char **out_error);
 
@@ -463,6 +469,18 @@ int32_t si_sign_ipa_with_identity(const char *ipa_path,
                                   char **out_signed_path,
                                   char **out_error);
 
+// Make a copy of LiveContainer from the LiveContainer IPA at ipa_path, as
+// LiveContainer makes them itself: `name` is "LiveContainer2" or
+// "LiveContainer3", and its IPA is written to out_path. Its bundle ID is
+// com.kdt.<name>; si_sign_ipa signs it into the app group of the one it was
+// made from. BLOCKS. Returns 0 on success, non-zero on error (*out_error set,
+// worded to follow "Couldn't make <name>: "; nothing is left at out_path). Free
+// strings with si_string_free.
+int32_t si_livecontainer_copy(const char *ipa_path,
+                              const char *name,
+                              const char *out_path,
+                              char **out_error);
+
 // Unpack the files of the tweak package (.deb) at deb_path into out_dir, which
 // is created: the regular files and folders in its data.tar, whichever of
 // gzip, xz, lzma, bzip2 or zstd compresses it. Links are skipped, and nothing is
@@ -509,16 +527,20 @@ int32_t si_account_config(SignSession *session,
 
 // What signing an app would cost in App IDs, asked before si_sign_ipa so the
 // user can decide. `bundle_id` is the main app's bundle id as the IPA has it;
-// extensions are signed with the main app's profile and need no App ID. BLOCKS;
+// extensions are signed with the main app's profile and need no App ID, unless
+// `extension_ids` has their bundle ids as in the IPA, one a line, for each to
+// get its own (NULL/empty for none). `app_id` is as for si_sign_ipa. BLOCKS;
 // lists the team's App IDs and registers nothing. On success *out_json is a heap
-// JSON object: {new_ids: [the App ID si_sign_ipa would register, team suffix
-// included; empty if the team has it], available: <how many more Apple allows
+// JSON object: {new_ids: [the App IDs si_sign_ipa would register, team suffix
+// included; empty if the team has them], available: <how many more Apple allows
 // now, or null>, max: <the limit, or null>, next_expiry: <unix seconds the
 // soonest App ID expires, or null>}.
 // Returns 0 on success, non-zero on error (*out_error set). Free strings with
 // si_string_free.
 int32_t si_appid_quota(SignSession *session,
                        const char *bundle_id,
+                       const char *app_id,
+                       const char *extension_ids,
                        char **out_json,
                        char **out_error);
 

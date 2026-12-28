@@ -357,4 +357,56 @@ struct SourcesTests {
         #expect(!ReleaseNotesText.opensLink(URL(string: "sidestore://pairing?urlname=x")!))
         #expect(!ReleaseNotesText.opensLink(URL(string: "iloaderx://install?url=https://example.com/a.ipa")!))
     }
+
+    @Test("Update all takes each app once, from the source with the newer version")
+    func updatesOnce() throws {
+        func listing(_ id: String, _ version: String, from host: String, has installed: String? = "1.0") throws -> SourceListing {
+            let app = try #require(try source("""
+            {"name": "Test", "apps": [{"bundleIdentifier": "\(id)", "name": "App",
+              "versions": [{"version": "\(version)", "downloadURL": "https://\(host)/app.ipa"}]}]}
+            """).apps.first)
+            return SourceListing(app: app, sourceURL: URL(string: "https://\(host)/source.json")!, sourceName: host,
+                                 installedVersion: installed, installedID: installed.map { _ in id + ".TEAM123456" })
+        }
+        let updates = SourcesManager.updates(in: [
+            try listing("com.example.a", "1.1", from: "one.example"),
+            try listing("com.example.b", "2.0", from: "one.example"),
+            try listing("com.example.a", "1.2", from: "two.example"),
+            try listing("com.example.b", "2.0", from: "two.example"),
+            try listing("com.example.c", "1.0", from: "one.example"),
+            try listing("com.example.d", "3.0", from: "one.example", has: nil),
+        ])
+        #expect(updates.map(\.app.bundleIdentifier) == ["com.example.a", "com.example.b"])
+        #expect(updates.map(\.sourceName) == ["two.example", "one.example"])
+    }
+
+    @Test("A downloaded update has to be that app, and doesn't change the IPA picked to install")
+    func keepsUpdates() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("SourcesTests-\(UUID().uuidString)")
+        let imports = dir.appendingPathComponent("imports")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func ipa(_ id: String, _ version: String, named name: String) throws -> URL {
+            try TestIPA.make(["CFBundleIdentifier": id, "CFBundleName": "App", "CFBundleShortVersionString": version],
+                             code: version, named: name, in: dir)
+        }
+        let old = try IPALibrary.replaceCustomImport(with: ipa("com.example.a", "1.0", named: "A.ipa"), into: imports)
+        let picked = try IPALibrary.replaceCustomImport(with: ipa("com.example.b", "1.0", named: "B.ipa"), into: imports)
+        let update = try ipa("com.example.a", "1.1", named: "A-new.ipa")
+
+        #expect(throws: (any Error).self) {
+            try SourcesManager.keepUpdate(update, of: "com.example.other", sha256: nil, in: imports)
+        }
+        #expect(throws: (any Error).self) {
+            try SourcesManager.keepUpdate(update, of: "com.example.a", sha256: String(repeating: "0", count: 64), in: imports)
+        }
+        #expect(FileManager.default.fileExists(atPath: old.path))
+
+        let kept = try SourcesManager.keepUpdate(update, of: "com.example.a", sha256: IPALibrary.sha256(of: update),
+                                                 in: imports)
+        #expect(kept.info.version == "1.1")
+        #expect(!FileManager.default.fileExists(atPath: old.path))
+        #expect(IPALibrary.customImports(in: imports).map(\.url.lastPathComponent)
+                == [picked.lastPathComponent, kept.ipa.lastPathComponent])
+    }
 }

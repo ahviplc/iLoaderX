@@ -27,6 +27,7 @@ const LC_CODE_SIGNATURE: u32 = 0x1d;
 const LINKEDIT_DATA_COMMAND_SIZE: usize = 16;
 const FAT_HEADER_SIZE: usize = 8;
 const FAT_ARCH_SIZE: usize = 20;
+const FAT_ARCH_64_SIZE: usize = 32;
 const PAGE_SIZE: usize = 16 * 1024;
 /// The most of a signature that can be missing and still be made up for: far
 /// more than one takes, so a nonsense length fails instead of filling memory.
@@ -75,22 +76,31 @@ pub fn sign_macho_file(path: &Path, config: &MachOSigningConfig<'_>) -> Result<(
     Ok(())
 }
 
-/// Whether `path` is a Mach-O executable, dylib or bundle (thin, or fat by its first slice).
-/// A 64-bit fat file isn't one: `sign_macho_data` can't sign it yet, and it stays sealed as a
-/// resource, as before, rather than failing the whole signing.
+/// Whether `path` is a Mach-O executable, dylib or bundle (thin, or fat by its first slice,
+/// with the 32-bit fat header or the 64-bit one).
 pub(crate) fn is_loadable_macho(path: &Path) -> Result<bool> {
     let mut file = fs::File::open(path).map_err(|source| CodeSignError::io(path, source))?;
     let mut header = [0u8; FAT_HEADER_SIZE + FAT_ARCH_SIZE];
     if !read_header(&mut file, path, &mut header)? {
         return Ok(false);
     }
-    if BigEndian::read_u32(&header[0..4]) == FAT_MAGIC {
+    let magic = BigEndian::read_u32(&header[0..4]);
+    if magic == FAT_MAGIC || magic == FAT_MAGIC_64 {
         // Java class files share the magic; their version (>= 45) sits where nfat_arch does.
         if !(1..=20).contains(&BigEndian::read_u32(&header[4..8])) {
             return Ok(false);
         }
-        let offset = BigEndian::read_u32(&header[16..20]);
-        file.seek(SeekFrom::Start(offset.into()))
+        let offset = if magic == FAT_MAGIC_64 {
+            BigEndian::read_u64(&header[16..24])
+        } else {
+            BigEndian::read_u32(&header[16..20]).into()
+        };
+        // Past the end: a broken header, sealed as any other file.
+        let length = file.metadata().map_err(|source| CodeSignError::io(path, source))?.len();
+        if offset >= length {
+            return Ok(false);
+        }
+        file.seek(SeekFrom::Start(offset))
             .map_err(|source| CodeSignError::io(path, source))?;
         if !read_header(&mut file, path, &mut header)? {
             return Ok(false);
@@ -798,19 +808,16 @@ fn parse_fat_arches(path: &Path, data: &[u8]) -> Result<Option<Vec<FatArch>>> {
     }
 
     let magic = BigEndian::read_u32(&data[0..4]);
-    if magic == FAT_MAGIC_64 {
-        return Err(CodeSignError::macho(
-            path,
-            "64-bit fat Mach-O headers are not supported yet",
-        ));
-    }
-    if magic != FAT_MAGIC {
+    if magic != FAT_MAGIC && magic != FAT_MAGIC_64 {
         return Ok(None);
     }
+    // FAT_MAGIC_64 has offsets and sizes of 64 bits, and a reserved word after the alignment.
+    let wide = magic == FAT_MAGIC_64;
+    let record = if wide { FAT_ARCH_64_SIZE } else { FAT_ARCH_SIZE };
 
     ensure_len(path, data, FAT_HEADER_SIZE, "fat header")?;
     let nfat_arch = BigEndian::read_u32(&data[4..8]) as usize;
-    let table_len = checked_mul(path, nfat_arch, FAT_ARCH_SIZE, "fat architecture table")?;
+    let table_len = checked_mul(path, nfat_arch, record, "fat architecture table")?;
     ensure_len(
         path,
         data,
@@ -820,14 +827,26 @@ fn parse_fat_arches(path: &Path, data: &[u8]) -> Result<Option<Vec<FatArch>>> {
 
     let mut arches = Vec::with_capacity(nfat_arch);
     for index in 0..nfat_arch {
-        let offset = FAT_HEADER_SIZE + index * FAT_ARCH_SIZE;
-        let arch_offset = BigEndian::read_u32(&data[offset + 8..offset + 12]) as usize;
-        let size = BigEndian::read_u32(&data[offset + 12..offset + 16]) as usize;
-        let align = BigEndian::read_u32(&data[offset + 16..offset + 20]);
-        ensure_len(path, data, arch_offset + size, "fat architecture slice")?;
+        let entry = &data[FAT_HEADER_SIZE + index * record..][..record];
+        let (offset, size, align) = if wide {
+            (
+                BigEndian::read_u64(&entry[8..16]),
+                BigEndian::read_u64(&entry[16..24]),
+                BigEndian::read_u32(&entry[24..28]),
+            )
+        } else {
+            (
+                BigEndian::read_u32(&entry[8..12]).into(),
+                BigEndian::read_u32(&entry[12..16]).into(),
+                BigEndian::read_u32(&entry[16..20]),
+            )
+        };
+        if offset.checked_add(size).is_none_or(|end| end > data.len() as u64) {
+            return Err(CodeSignError::macho(path, "fat architecture slice runs past the file"));
+        }
         arches.push(FatArch {
-            offset: arch_offset,
-            size,
+            offset: offset as usize,
+            size: size as usize,
             align,
         });
     }
@@ -835,6 +854,8 @@ fn parse_fat_arches(path: &Path, data: &[u8]) -> Result<Option<Vec<FatArch>>> {
     Ok(Some(arches))
 }
 
+/// The signed slices in a fat file with the 32-bit header, whichever it had: iOS reads that one
+/// everywhere, and the 64-bit one is only for more than 4 GB.
 fn rebuild_fat(path: &Path, arches: &[SignedArch]) -> Result<Vec<u8>> {
     let table_len = checked_mul(path, arches.len(), FAT_ARCH_SIZE, "fat architecture table")?;
     let mut records = Vec::with_capacity(arches.len());

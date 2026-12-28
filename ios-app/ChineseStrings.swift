@@ -2383,4 +2383,56 @@ let chineseStrings: [String: String] = [
         "没有可列出的应用。隐藏和锁定的应用，以及 LiveContainer 与其副本共享的应用不会显示。",
     "Each opens straight in LiveContainer, with JIT on.":
         "每个应用都会直接在 LiveContainer 中打开，并开启 JIT。",
+
+    // MARK: - Extensions, App IDs, LiveContainer's copies and Update all
+
+    "An App ID for each extension": "每个扩展使用单独的 App ID",
+    "An App ID for each extension (%d more)": "每个扩展使用单独的 App ID（多用 %d 个）",
+    "An install is already running. Wait for it to finish, then update.": "已有安装正在进行。请等它完成后再更新。",
+    "Another LiveContainer": "另一个 LiveContainer",
+    "Couldn't make %@: %@": "无法制作 %@：%@",
+    "Downloading %@": "正在下载 %@",
+    "Each extension is signed with a profile of its own, and takes one more of your Apple ID's App IDs: %d here.":
+        "每个扩展都用自己的描述文件签名，并各占用你的 Apple ID 的一个 App ID：此处为 %d 个。",
+    "Extensions": "扩展",
+    "Extensions are signed with the app's profile and take no App IDs. If iOS refuses the app that way, or an extension doesn't work, give each its own.":
+        "扩展使用 App 的描述文件签名，不占用 App ID。如果 iOS 因此拒绝该 App，或某个扩展无法工作，请为每个扩展分配单独的 App ID。",
+    "Extensions refused": "扩展被拒绝",
+    "Install without extensions": "不带扩展安装",
+    "Its Apple Watch app is left out: it can't be sideloaded with the app.":
+        "其 Apple Watch App 不会包含在内：它无法随 App 一起侧载。",
+    "Its widgets, share sheets and other extensions aren't installed.": "它的小组件、共享菜单和其他扩展不会被安装。",
+    "Leave out all extensions": "去除所有扩展",
+    "Nothing was updated.": "没有更新任何应用。",
+    "Runs more of LiveContainer's apps at once: a copy with its own name and icon, without SideStore, that shares its apps. It's made from this LiveContainer and picked as your .ipa. Then tap Install.":
+        "可同时运行更多 LiveContainer 中的应用：这是一个有自己名称和图标、不含 SideStore 的副本，并与它共享应用。副本由这个 LiveContainer 制作，并被选为你的 .ipa。然后轻点“安装”。",
+    "Show your App IDs": "显示你的 App ID",
+    "Signed as an App ID you have already, the app takes no new one. It replaces the app installed with it, and opens that app's data.":
+        "使用你已有的 App ID 签名时，App 不会占用新的 App ID。它会替换用该 App ID 安装的应用，并打开那个应用的数据。",
+    "Signed as the App ID %@, chosen under App IDs, it installs as that.":
+        "使用在“App ID”中选择的 App ID %@ 签名，将以它安装。",
+    "Signing registers an App ID for the app and one for each extension, as set under Customize. Each counts for 7 days.":
+        "签名时会按照“自定义”中的设置，为 App 注册一个 App ID，并为每个扩展各注册一个。每个会占用 7 天。",
+    "The app's own": "App 自己的",
+    "These are downloaded, signed with your Apple ID and installed over the copies on this device, keeping their data: %@.":
+        "以下应用将被下载，用你的 Apple ID 签名，并覆盖安装到本设备上的副本，数据会保留：%@。",
+    "These are downloaded, signed with your certificate and installed over the copies on this device, keeping their data: %@.":
+        "以下应用将被下载，用你的证书签名，并覆盖安装到本设备上的副本，数据会保留：%@。",
+    "This Apple ID has no App IDs yet.": "此 Apple ID 还没有 App ID。",
+    "Update all": "全部更新",
+    "Update all apps?": "更新所有应用？",
+    "Updated %d of %d apps.": "已更新 %d 个应用，共 %d 个。",
+    "Updated.": "已更新。",
+    "Updating %@": "正在更新 %@",
+    "Your choice for %@ is saved. Tap Install again to sign it that way.":
+        "已保存你对 %@ 的选择。再次轻点“安装”即可按此方式签名。",
+    "iOS refused %@ with its extensions (%@). Install it from the Install tab: under Advanced › Customize › Extensions, give each extension an App ID or leave them out.":
+        "iOS 拒绝了带扩展的 %@（%@）。请从“安装”标签页安装：在“高级 › 自定义 › 扩展”中，为每个扩展分配 App ID，或去除扩展。",
+    "iOS refused %@ with its extensions signed with the app's profile. Sign it again another way? Your choice is kept for this app's refreshes.":
+        "扩展使用 App 的描述文件签名时，iOS 拒绝了 %@。要换一种方式重新签名吗？你的选择会保留，用于此应用的续签。",
+    "iOS refused %@ with its extensions. Open iLoader X and choose how to go on.":
+        "iOS 拒绝了带扩展的 %@。请打开 iLoader X 选择如何继续。",
+    "iOS refused %@ with its extensions. Sign it again without them? Your choice is kept for this app's refreshes.":
+        "iOS 拒绝了带扩展的 %@。要去除扩展后重新签名吗？你的选择会保留，用于此应用的续签。",
+    "the file its source has isn't this app, so it wasn't kept": "软件源中的文件不是此应用，因此未保留",
 ]

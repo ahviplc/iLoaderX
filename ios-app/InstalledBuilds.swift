@@ -110,6 +110,8 @@ enum OwnIPA {
         let facts: BuildFacts
         /// The bundle ID in it, before signing.
         let bundleID: String
+        /// The team's App ID it's signed as, chosen under Customize.
+        var appID: ReusedAppID?
     }
 
     /// The IPAs of `library`, newest first, with the bundle ID of the app
@@ -121,14 +123,22 @@ enum OwnIPA {
         certificates: [SigningIdentityInfo] = []
     ) -> [Candidate] {
         library.filter { ipa in
-            ProfileMatcher.installed(bundleID, isBuiltFrom: ipa.info.bundleID, teamID: teamID)
+            isInstalled(bundleID, from: ipa.info, teamID: teamID)
                 || certificates.contains {
                     ProfileMatcher.installed(bundleID, team: teamID, from: ipa.info.bundleID, by: $0)
                 }
         }.map {
             Candidate(url: $0.entry.url, content: IPALibrary.contentID(of: $0.entry.url),
-                      line: $0.entry.line, facts: $0.info.facts, bundleID: $0.info.bundleID)
+                      line: $0.entry.line, facts: $0.info.facts, bundleID: $0.info.bundleID,
+                      appID: $0.info.appID)
         }
+    }
+
+    /// Whether an Apple ID's team signed the IPA of `info` as `bundleID`: under
+    /// the App ID chosen for it, or as its bundle ID and the team's ID.
+    static func isInstalled(_ bundleID: String, from info: IPALibrary.AppInfo, teamID: String?) -> Bool {
+        if let appID = info.appID, appID.belongs(to: teamID) { return appID.identifier == bundleID }
+        return ProfileMatcher.installed(bundleID, isBuiltFrom: info.bundleID, teamID: teamID)
     }
 
     /// The IPA among `candidates`, newest first, that the app reporting

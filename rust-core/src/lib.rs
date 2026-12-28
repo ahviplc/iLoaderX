@@ -17,6 +17,7 @@ mod error_text;
 mod ffi_util;
 mod identity;
 mod ipa;
+mod lc_copy;
 mod logging;
 mod p12;
 #[cfg(test)]
@@ -506,7 +507,10 @@ pub extern "C" fn si_signin_identities() -> i32 {
 /// no; 1 yes, failing if Apple refuses (an app that needs it); 2 yes unless the
 /// app is an app store that refreshes itself, signing without it if Apple
 /// refuses. A zero `app_group` leaves them without an app group, for an app
-/// that renews its own profile.
+/// that renews its own profile. `app_id` is one of the team's App IDs to sign
+/// the app as, whole; NULL or empty for its own bundle ID and the team's ID.
+/// A non-zero `app_id_per_extension` gives each app extension an App ID and
+/// profile of its own in place of the app's.
 ///
 /// # Safety
 /// See `account::sign_ipa`.
@@ -521,6 +525,8 @@ pub unsafe extern "C" fn si_sign_ipa(
     memory_limit: i32,
     app_group: i32,
     entitlements_path: *const c_char,
+    app_id: *const c_char,
+    app_id_per_extension: i32,
     out_signed_path: *mut *mut c_char,
     out_error: *mut *mut c_char,
 ) -> i32 {
@@ -537,6 +543,8 @@ pub unsafe extern "C" fn si_sign_ipa(
         },
         app_group != 0,
         entitlements_path,
+        app_id,
+        app_id_per_extension != 0,
         out_signed_path,
         out_error,
     )
@@ -613,6 +621,21 @@ pub unsafe extern "C" fn si_extract_ipa(
     ipa::extract_ipa(ipa_path, out_app_path, out_error)
 }
 
+/// Make LiveContainer2 or LiveContainer3 (`name`) from the LiveContainer IPA at
+/// `ipa_path`, writing the copy's IPA to `out_path`. Blocks.
+///
+/// # Safety
+/// See `lc_copy::livecontainer_copy`.
+#[no_mangle]
+pub unsafe extern "C" fn si_livecontainer_copy(
+    ipa_path: *const c_char,
+    name: *const c_char,
+    out_path: *const c_char,
+    out_error: *mut *mut c_char,
+) -> i32 {
+    lc_copy::livecontainer_copy(ipa_path, name, out_path, out_error)
+}
+
 /// Unpack the files in the tweak package (`.deb`) at `deb_path` into
 /// `out_dir`, for the Customize sheet to copy its libraries into an app.
 /// Blocks.
@@ -672,7 +695,9 @@ pub unsafe extern "C" fn si_account_config(
 }
 
 /// Set `*out_json` to what signing an app whose main bundle ID is `bundle_id`
-/// would cost in App IDs. Blocks; registers nothing.
+/// would cost in App IDs, signed as `app_id` (NULL or empty for its own) and
+/// with one for each of `extension_ids`, one a line (NULL or empty for none).
+/// Blocks; registers nothing.
 ///
 /// # Safety
 /// See `account::appid_quota`.
@@ -680,10 +705,12 @@ pub unsafe extern "C" fn si_account_config(
 pub unsafe extern "C" fn si_appid_quota(
     session: *mut SignSession,
     bundle_id: *const c_char,
+    app_id: *const c_char,
+    extension_ids: *const c_char,
     out_json: *mut *mut c_char,
     out_error: *mut *mut c_char,
 ) -> i32 {
-    account::appid_quota(session, bundle_id, out_json, out_error)
+    account::appid_quota(session, bundle_id, app_id, extension_ids, out_json, out_error)
 }
 
 /// Free a sign session.

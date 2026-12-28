@@ -2448,4 +2448,59 @@ let vietnameseStrings: [String: String] = [
         "Không có ứng dụng nào để hiển thị. Ứng dụng bị ẩn hoặc khóa, và ứng dụng LiveContainer chia sẻ với các bản sao của nó, không xuất hiện.",
     "Each opens straight in LiveContainer, with JIT on.":
         "Mỗi ứng dụng mở thẳng trong LiveContainer, với JIT đã bật.",
+
+    // MARK: - Extensions, App IDs, LiveContainer's copies and Update all
+
+    "An App ID for each extension": "Một App ID cho mỗi tiện ích mở rộng",
+    "An App ID for each extension (%d more)": "Một App ID cho mỗi tiện ích mở rộng (thêm %d)",
+    "An install is already running. Wait for it to finish, then update.":
+        "Đang có một lượt cài đặt chạy. Hãy đợi xong rồi cập nhật.",
+    "Another LiveContainer": "Một LiveContainer khác",
+    "Couldn't make %@: %@": "Không tạo được %@: %@",
+    "Downloading %@": "Đang tải %@",
+    "Each extension is signed with a profile of its own, and takes one more of your Apple ID's App IDs: %d here.":
+        "Mỗi tiện ích mở rộng được ký bằng hồ sơ riêng và dùng thêm một App ID của Apple ID của bạn: ở đây là %d.",
+    "Extensions": "Tiện ích mở rộng",
+    "Extensions are signed with the app's profile and take no App IDs. If iOS refuses the app that way, or an extension doesn't work, give each its own.":
+        "Các tiện ích mở rộng được ký bằng hồ sơ của ứng dụng và không dùng App ID nào. Nếu iOS từ chối ứng dụng vì vậy, hoặc một tiện ích không hoạt động, hãy cho mỗi tiện ích một App ID riêng.",
+    "Extensions refused": "Tiện ích mở rộng bị từ chối",
+    "Install without extensions": "Cài không kèm tiện ích mở rộng",
+    "Its Apple Watch app is left out: it can't be sideloaded with the app.":
+        "Ứng dụng Apple Watch của nó bị bỏ ra: không thể cài nó cùng với ứng dụng.",
+    "Its widgets, share sheets and other extensions aren't installed.":
+        "Tiện ích màn hình, bảng chia sẻ và các tiện ích mở rộng khác của nó không được cài.",
+    "Leave out all extensions": "Bỏ tất cả tiện ích mở rộng",
+    "Nothing was updated.": "Không có ứng dụng nào được cập nhật.",
+    "Runs more of LiveContainer's apps at once: a copy with its own name and icon, without SideStore, that shares its apps. It's made from this LiveContainer and picked as your .ipa. Then tap Install.":
+        "Chạy cùng lúc nhiều ứng dụng của LiveContainer hơn: một bản sao có tên và biểu tượng riêng, không có SideStore, dùng chung ứng dụng với nó. Bản sao được tạo từ LiveContainer này và được chọn làm .ipa của bạn. Sau đó chạm Cài ứng dụng.",
+    "Show your App IDs": "Hiện các App ID của bạn",
+    "Signed as an App ID you have already, the app takes no new one. It replaces the app installed with it, and opens that app's data.":
+        "Được ký bằng một App ID bạn đã có, ứng dụng không dùng App ID mới. Nó thay thế ứng dụng đã cài bằng App ID đó và mở dữ liệu của ứng dụng ấy.",
+    "Signed as the App ID %@, chosen under App IDs, it installs as that.":
+        "Được ký bằng App ID %@ đã chọn trong App ID, ứng dụng sẽ được cài với App ID đó.",
+    "Signing registers an App ID for the app and one for each extension, as set under Customize. Each counts for 7 days.":
+        "Khi ký, một App ID được đăng ký cho ứng dụng và một cho mỗi tiện ích mở rộng, như đã đặt trong Tùy chỉnh. Mỗi App ID được tính trong 7 ngày.",
+    "The app's own": "Của chính ứng dụng",
+    "These are downloaded, signed with your Apple ID and installed over the copies on this device, keeping their data: %@.":
+        "Các ứng dụng này sẽ được tải về, ký bằng Apple ID của bạn và cài đè lên các bản đang có trên thiết bị này, giữ nguyên dữ liệu: %@.",
+    "These are downloaded, signed with your certificate and installed over the copies on this device, keeping their data: %@.":
+        "Các ứng dụng này sẽ được tải về, ký bằng chứng chỉ của bạn và cài đè lên các bản đang có trên thiết bị này, giữ nguyên dữ liệu: %@.",
+    "This Apple ID has no App IDs yet.": "Apple ID này chưa có App ID nào.",
+    "Update all": "Cập nhật tất cả",
+    "Update all apps?": "Cập nhật tất cả ứng dụng?",
+    "Updated %d of %d apps.": "Đã cập nhật %d trong %d ứng dụng.",
+    "Updated.": "Đã cập nhật.",
+    "Updating %@": "Đang cập nhật %@",
+    "Your choice for %@ is saved. Tap Install again to sign it that way.":
+        "Đã lưu lựa chọn của bạn cho %@. Chạm Cài ứng dụng lần nữa để ký theo cách đó.",
+    "iOS refused %@ with its extensions (%@). Install it from the Install tab: under Advanced › Customize › Extensions, give each extension an App ID or leave them out.":
+        "iOS đã từ chối %@ kèm các tiện ích mở rộng (%@). Hãy cài từ thẻ Cài ứng dụng: trong Nâng cao › Tùy chỉnh › Tiện ích mở rộng, cho mỗi tiện ích một App ID hoặc bỏ chúng ra.",
+    "iOS refused %@ with its extensions signed with the app's profile. Sign it again another way? Your choice is kept for this app's refreshes.":
+        "iOS đã từ chối %@ khi các tiện ích mở rộng được ký bằng hồ sơ của ứng dụng. Ký lại theo cách khác? Lựa chọn của bạn được giữ cho những lần gia hạn ứng dụng này.",
+    "iOS refused %@ with its extensions. Open iLoader X and choose how to go on.":
+        "iOS đã từ chối %@ kèm các tiện ích mở rộng. Mở iLoader X và chọn cách tiếp tục.",
+    "iOS refused %@ with its extensions. Sign it again without them? Your choice is kept for this app's refreshes.":
+        "iOS đã từ chối %@ kèm các tiện ích mở rộng. Ký lại không kèm chúng? Lựa chọn của bạn được giữ cho những lần gia hạn ứng dụng này.",
+    "the file its source has isn't this app, so it wasn't kept":
+        "tệp trong nguồn không phải là ứng dụng này, nên đã không được giữ lại",
 ]

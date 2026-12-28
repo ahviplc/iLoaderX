@@ -781,9 +781,9 @@ mod tests {
 
     /// What the PR's test leaves out: a fat library (Reynard's XUL is one
     /// slice in a fat file on some builds), a helper executable beside the
-    /// main one, a 64-bit fat file (which the signer can't sign: left sealed
-    /// as before rather than failing the install) and files too short for a
-    /// header.
+    /// main one, a library with the 64-bit fat header (signed, and given the
+    /// 32-bit one), one whose header is broken (sealed as it is) and files too
+    /// short for a header.
     #[test]
     fn fat_libraries_and_helper_executables_are_signed_too() {
         use byteorder::{BigEndian, ByteOrder};
@@ -817,8 +817,14 @@ mod tests {
         fat.extend_from_slice(&dylib);
         fs::write(root.join("Frameworks/Engine"), &fat).unwrap();
         fs::write(root.join("helper"), &macho).unwrap();
+        let mut broken = fat.clone();
+        BigEndian::write_u32(&mut broken[0..4], 0xcafe_babf); // its table is still the 32-bit one's
+        fs::write(root.join("Frameworks/Broken"), &broken).unwrap();
         let mut fat64 = fat.clone();
         BigEndian::write_u32(&mut fat64[0..4], 0xcafe_babf);
+        BigEndian::write_u64(&mut fat64[16..24], 0x4000);
+        BigEndian::write_u64(&mut fat64[24..32], dylib.len() as u64);
+        BigEndian::write_u32(&mut fat64[32..36], 14);
         fs::write(root.join("Frameworks/Wide"), &fat64).unwrap();
         fs::write(root.join("tiny"), b"\xcf\xfa\xed\xfe").unwrap();
         fs::write(root.join("empty"), b"").unwrap();
@@ -829,7 +835,7 @@ mod tests {
         let sealed: Dictionary =
             plist::from_file(root.join("_CodeSignature/CodeResources")).unwrap();
         let files2 = sealed["files2"].as_dictionary().unwrap();
-        for (name, identifier) in [("Frameworks/Engine", "Engine"), ("helper", "helper")] {
+        for (name, identifier) in [("Frameworks/Engine", "Engine"), ("Frameworks/Wide", "Wide"), ("helper", "helper")] {
             let signed = fs::read(root.join(name)).unwrap();
             let id = format!("{identifier}\0");
             assert!(signed.windows(id.len()).any(|w| w == id.as_bytes()), "{name} isn't signed");
@@ -837,7 +843,9 @@ mod tests {
             let signed_sha256: [u8; 32] = sha2::Sha256::digest(&signed).into();
             assert_eq!(sealed_sha256, signed_sha256, "{name} is sealed before it was signed");
         }
-        assert_eq!(fs::read(root.join("Frameworks/Wide")).unwrap(), fat64);
+        let wide = fs::read(root.join("Frameworks/Wide")).unwrap();
+        assert_eq!(wide[..20], fat[..20], "the 32-bit header, its one slice at 0x4000");
+        assert_eq!(fs::read(root.join("Frameworks/Broken")).unwrap(), broken);
         assert_eq!(fs::read(root.join("tiny")).unwrap(), b"\xcf\xfa\xed\xfe");
 
         fs::remove_dir_all(root).unwrap();

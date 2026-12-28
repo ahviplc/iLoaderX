@@ -2763,3 +2763,24 @@ Its client config, developer portal and profile-only refresh do what `AnisetteCl
 `QuickRefresh` did already, with more or fewer cases each. Ours stay, with what theirs had besides: portal renaming,
 app groups and capabilities, taking a device off, the checks before a profile replaces another, and
 `InstalledBuilds`, which remembers the IPA each app came from.
+
+## iLoader X: App IDs, extensions, LiveContainer's copies and Update all (2026-12-28)
+
+What siboot X had and iLoader X didn't.
+
+- **App IDs** (`IPACustomization.leavesOutExtensions`, `appIDPerExtension`, `appID`; isideload's `AppIdChoice`). They are
+  choices of the Customize sheet rather than of one install, so a refresh signs the app the same way. A reused App ID
+  is kept with its team (`ReusedAppID`): signed by another team, the app goes back to its own. It isn't offered for
+  iLoader X's own builds, which are set up by their bundle IDs, nor in Side by Side, where the team is picked later.
+  With an imported certificate none of it applies but leaving the extensions out.
+- **iOS refusing the extensions** (`installAskingAboutExtensions`). installd's words for it vary, so the list is
+  BariStore's (`isSigningRefusal`), and only an app that has extensions is asked about. The answer is saved before
+  signing again. With "Pause to switch VPNs" the run has left Apple by then, so the next one signs it.
+- **LiveContainer's copies** (`lc_copy.rs`). LiveContainer makes them only when SideStore or AltStore installed it. Apps
+  are shared through its app group, whose name a copy can't work out from its own bundle ID, so the copy carries it
+  (`ILXAppGroup`) and signing uses that.
+- **Update all** (`SideloadedAppsManager.update`) is a refresh run whose IPAs are downloaded first, before the device
+  link opens. It never takes a new profile alone. The file has to be the app it goes over, by bundle ID. The import
+  picked on the Install tab stays the newest one.
+
+Not yet run on an iPhone: none of it. The Rust side is tested on made-up apps, the Swift side in the simulator's tests.

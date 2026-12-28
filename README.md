@@ -798,6 +798,14 @@ Compared with SideInstaller 2.7.2 (`8779c7e`), as its licence asks:
   - **Developer portal**: profiles, renaming, and which app groups and capabilities an App ID has;
   - an install waits for the 2FA code on iOS 26 and later, Location reads more CSV files, and an app opens again after
     Customize takes two libraries out of it.
+- **Extensions and App IDs** (1.10.0), as siboot X has them: under Customize, leave out every extension at once, give
+  each one an App ID and a profile of its own, or sign a custom app as an App ID the team has already. When iOS
+  refuses an app because its extensions share its profile, the install asks which of the two to do and goes on. An
+  Apple Watch app inside an IPA is left out, and Customize says so.
+- **LiveContainer2 and LiveContainer3** (1.10.0), under Install › Advanced, made from the LiveContainer picked there as
+  LiveContainer makes them itself, sharing its apps.
+- **Sources › Update all** (1.10.0) downloads every update, checks it, and installs it over the app, its data kept.
+- **A 64-bit universal library** (`fat64`) inside an app is signed instead of being left with its old signature (1.10.0).
 - **Direct Connection**: install, refresh and the Tools without a loopback VPN, on Wi-Fi or with
   Personal Hotspot on, with a lockdown pairing file made once on a computer (or the Remote pairing file the
   iPhone makes by itself, only if a check has opened a connection with it). It's set up in Tools › Pairing, as in

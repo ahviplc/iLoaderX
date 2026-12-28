@@ -26,7 +26,8 @@ use isideload::{
     sideload::{
         builder::MaxCertsBehavior,
         cert_identity::CertificateIdentity,
-        sideloader::{MemoryLimit, Sideloader},
+        application::extension_ids,
+        sideloader::{AppIdChoice, MemoryLimit, Sideloader},
         SideloaderBuilder, TeamSelection,
     },
     util::{fs_storage::FsStorage, storage::SideloadingStorage},
@@ -400,6 +401,10 @@ fn sign_failure_text(report: &Report) -> String {
 /// `entitlements_path` is a plist of entitlements the user picked, signed in
 /// on top of the profile's (isideload change 18). Empty or NULL adds none.
 ///
+/// `app_id` and `app_id_per_extension` are isideload's `AppIdChoice` (change
+/// 20): the App ID to sign the app as in place of its own, empty or NULL for
+/// its own, and one more for each app extension.
+///
 /// # Safety
 /// `session` must be a valid pointer from `apple_signin`; out pointers valid.
 #[allow(clippy::too_many_arguments)]
@@ -412,6 +417,8 @@ pub unsafe fn sign_ipa(
     memory_limit: MemoryLimit,
     app_group: bool,
     entitlements_path: *const c_char,
+    app_id: *const c_char,
+    app_id_per_extension: bool,
     out_signed_path: *mut *mut c_char,
     out_error: *mut *mut c_char,
 ) -> i32 {
@@ -425,6 +432,11 @@ pub unsafe fn sign_ipa(
     let device_name = opt(device_name, "");
     let pairing_file = altstore_pairing_file(&opt(pairing_file_path, ""));
     let entitlements_path = opt(entitlements_path, "");
+    let app_id = opt(app_id, "").trim().to_string();
+    let app_ids = AppIdChoice {
+        identifier: Some(app_id).filter(|id| !id.is_empty()),
+        per_extension: app_id_per_extension,
+    };
     let extra_entitlements = if entitlements_path.is_empty() {
         None
     } else {
@@ -462,6 +474,9 @@ pub unsafe fn sign_ipa(
             };
 
             tracing::info!("Signing IPA at {ipa_path}");
+            if let Some(id) = &app_ids.identifier {
+                tracing::info!("Signing it as the App ID {id}, as chosen under Customize");
+            }
             let (signed, _special) = session
                 .sideloader
                 .sign_app(
@@ -472,6 +487,7 @@ pub unsafe fn sign_ipa(
                     device,
                     pairing_file.as_deref(),
                     extra_entitlements.as_ref(),
+                    &app_ids,
                 )
                 .await
                 .map_err(|e| sign_failure_text(&e))?;
@@ -873,7 +889,7 @@ pub unsafe fn signing_account(
 #[derive(Serialize, Debug, PartialEq)]
 struct AppIdQuota {
     /// The identifiers `sign_app` would register: the main app's, unless the
-    /// team has it already. Extensions don't get one.
+    /// team has it already, and its extensions' when each gets its own.
     new_ids: Vec<String>,
     /// How many more Apple says the team can register now. None when Apple
     /// doesn't say or reports a negative number (`register_app_ids` skips its
@@ -888,15 +904,22 @@ struct AppIdQuota {
 
 /// The quota for signing an app whose main bundle ID is `bundle_id` (as the
 /// IPA has it) against the team's App IDs as listed. `sign_app` registers one
-/// App ID, the bundle ID suffixed by the team ID (`Application::update_bundle_id`);
-/// extensions are signed with the main app's profile and get none.
-fn app_id_quota(bundle_id: &str, team_id: &str, listing: &ListAppIdsResponse) -> AppIdQuota {
-    let main_id = format!("{bundle_id}.{team_id}");
-    let new_ids = if listing.app_ids.iter().any(|a| a.identifier == main_id) {
-        Vec::new()
-    } else {
-        vec![main_id]
-    };
+/// App ID, the bundle ID suffixed by the team ID or the one `choice` names;
+/// extensions are signed with the main app's profile and get none, unless
+/// `choice` gives each its own: `extensions` are their bundle IDs in the IPA.
+fn app_id_quota(
+    bundle_id: &str,
+    team_id: &str,
+    choice: &AppIdChoice,
+    extensions: &[String],
+    listing: &ListAppIdsResponse,
+) -> AppIdQuota {
+    let main_id = choice.main_app_id(bundle_id, team_id);
+    let own = if choice.per_extension { extension_ids(bundle_id, &main_id, extensions) } else { Vec::new() };
+    let new_ids = std::iter::once(main_id)
+        .chain(own)
+        .filter(|id| !listing.app_ids.iter().any(|a| a.identifier == *id))
+        .collect();
     let next_expiry = listing
         .app_ids
         .iter()
@@ -914,13 +937,17 @@ fn app_id_quota(bundle_id: &str, team_id: &str, listing: &ListAppIdsResponse) ->
 
 /// Set `*out_json` to the [`AppIdQuota`] for signing an app whose main bundle
 /// ID is `bundle_id`. Lists the team's App IDs, as signing does first;
-/// registers nothing.
+/// registers nothing. `app_id` is as for [`sign_ipa`]; `extension_ids` the
+/// bundle IDs of the extensions that get an App ID of their own, one a line,
+/// empty or NULL when none do.
 ///
 /// # Safety
 /// `session` must be a valid pointer from `apple_signin`; out pointers valid.
 pub unsafe fn appid_quota(
     session: *mut SignSession,
     bundle_id: *const c_char,
+    app_id: *const c_char,
+    extension_ids: *const c_char,
     out_json: *mut *mut c_char,
     out_error: *mut *mut c_char,
 ) -> i32 {
@@ -934,6 +961,12 @@ pub unsafe fn appid_quota(
         *out_error = cstr("no bundle ID");
         return 2;
     }
+    let extensions: Vec<String> =
+        opt(extension_ids, "").lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect();
+    let choice = AppIdChoice {
+        identifier: Some(opt(app_id, "")).filter(|id| !id.trim().is_empty()),
+        per_extension: !extensions.is_empty(),
+    };
 
     let result = catch_unwind(AssertUnwindSafe(|| {
         session.rt.block_on(async {
@@ -948,7 +981,7 @@ pub unsafe fn appid_quota(
                 .list_app_ids(&team, None)
                 .await
                 .map_err(|e| format!("list app IDs failed: {}", report_text(&e)))?;
-            let quota = app_id_quota(&bundle_id, &team.team_id, &listing);
+            let quota = app_id_quota(&bundle_id, &team.team_id, &choice, &extensions, &listing);
             tracing::info!(
                 "App IDs: {} new for this app, {:?} of {:?} available",
                 quota.new_ids.len(),
@@ -1370,6 +1403,8 @@ mod app_id_quota_tests {
         let quota = app_id_quota(
             "com.example.App",
             "TEAM123456",
+            &AppIdChoice::default(),
+            &[],
             &listing(vec![app_id("com.other.Thing.TEAM123456", Some(1_800_000_100))], Some(8)),
         );
         assert_eq!(
@@ -1388,6 +1423,8 @@ mod app_id_quota_tests {
         let quota = app_id_quota(
             "com.example.App",
             "TEAM123456",
+            &AppIdChoice::default(),
+            &[],
             &listing(
                 vec![
                     app_id("com.example.App.TEAM123456", Some(1_800_000_500)),
@@ -1401,9 +1438,30 @@ mod app_id_quota_tests {
         assert_eq!(quota.next_expiry, Some(1_800_000_100));
     }
 
+    /// With an App ID each, the extensions count too, under the App ID the app
+    /// is signed as; one the team has is free.
+    #[test]
+    fn an_app_id_for_each_extension() {
+        let extensions = ids(&["com.example.App.Widget", "org.elsewhere.Share"]);
+        let team = "TEAM123456";
+        let mut choice = AppIdChoice { identifier: None, per_extension: true };
+        let had = || listing(vec![app_id("com.example.App.TEAM123456.Widget", None), app_id("com.old", None)], Some(8));
+        assert_eq!(
+            app_id_quota("com.example.App", team, &choice, &extensions, &had()).new_ids,
+            ids(&["com.example.App.TEAM123456", "com.example.App.TEAM123456.Share"])
+        );
+        choice.identifier = Some("com.old".into());
+        assert_eq!(
+            app_id_quota("com.example.App", team, &choice, &extensions, &had()).new_ids,
+            ids(&["com.old.Widget", "com.old.Share"])
+        );
+        choice.per_extension = false;
+        assert!(app_id_quota("com.example.App", team, &choice, &extensions, &had()).new_ids.is_empty());
+    }
+
     #[test]
     fn a_negative_quota_is_unknown() {
-        let quota = app_id_quota("a.b", "T", &listing(vec![], Some(-2)));
+        let quota = app_id_quota("a.b", "T", &AppIdChoice::default(), &[], &listing(vec![], Some(-2)));
         assert_eq!(quota.available, None);
         assert_eq!(quota.new_ids, ids(&["a.b.T"]));
         assert_eq!(quota.next_expiry, None);

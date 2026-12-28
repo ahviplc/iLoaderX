@@ -312,6 +312,8 @@ struct SourceListing: Identifiable, Equatable {
     /// The source release that copy was installed from, when iLoader X
     /// installed it from the Sources page.
     var installedRelease: SourceRelease? = nil
+    /// That copy's bundle ID on the device.
+    var installedID: String? = nil
 
     /// With the newest download too: a source may list several builds of one
     /// app under the same bundle id.
@@ -552,7 +554,8 @@ final class SourcesManager: ObservableObject {
                 return SourceListing(app: app, sourceURL: url, sourceName: Self.name(of: source, at: url),
                                      installedVersion: installed?.version,
                                      installedBuild: installed?.build,
-                                     installedRelease: installed.flatMap { releases[$0.bundleID] })
+                                     installedRelease: installed.flatMap { releases[$0.bundleID] },
+                                     installedID: installed?.bundleID)
             }
         }
         .sorted { $0.app.name.localizedCaseInsensitiveCompare($1.app.name) == .orderedAscending }
@@ -570,6 +573,70 @@ final class SourcesManager: ObservableObject {
     /// How many apps on this iPhone a source has a newer version of.
     func updateCount(installed apps: [SideloadedAppStatus]) -> Int {
         listings(installed: apps).filter(\.hasUpdate).count
+    }
+
+    /// The updates among `listings`, one for each app on this iPhone: where two
+    /// sources have it, the newer one, or the first of two the same.
+    static func updates(in listings: [SourceListing]) -> [SourceListing] {
+        var chosen: [String: SourceListing] = [:]
+        var order: [String] = []
+        for listing in listings where listing.hasUpdate {
+            guard let id = listing.installedID, let version = listing.app.latest?.version else { continue }
+            if let other = chosen[id]?.app.latest?.version {
+                if UpdateChecker.isNewer(version, than: other) { chosen[id] = listing }
+            } else {
+                chosen[id] = listing
+                order.append(id)
+            }
+        }
+        return order.compactMap { chosen[$0] }
+    }
+
+    /// Downloads `listing`'s newest version and keeps it with the imported IPAs,
+    /// checked against its source's SHA-256 and noted as that release. The app
+    /// picked on the Install tab stays picked. Returns the IPA, and what it
+    /// installs as.
+    static func download(_ listing: SourceListing,
+                         progress: @escaping (SideStoreDownloader.LinkProgress) -> Void) async throws
+        -> (ipa: URL, info: IPALibrary.AppInfo) {
+        guard let version = listing.app.latest else { throw URLError(.fileDoesNotExist) }
+        let engine = Engine.shared
+        engine.log("Sources: downloading \(listing.app.name) \(version.version) from \(version.downloadURL.absoluteString) …")
+        let file = try await SideStoreDownloader.fetchDirect(version.downloadURL,
+                                                             named: Engine.importFileName(for: version.downloadURL),
+                                                             progress: progress)
+        // The download lives in its own staging directory; remove all of it.
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let wanted = listing.app.bundleIdentifier, sha256 = version.sha256
+        let (ipa, info) = try await Task.detached(priority: .userInitiated) {
+            try keepUpdate(file, of: wanted, sha256: sha256)
+        }.value
+        SourceReleaseLedger.recordDownload(ipa, of: SourceRelease(version, source: listing.sourceURL))
+        engine.refreshCustomIPA()
+        return (ipa, info)
+    }
+
+    /// Imports the update at `file`, once it's what its source says: the app
+    /// `bundleID`, with the SHA-256 it lists. Blocking. `dir` is for the tests.
+    nonisolated static func keepUpdate(_ file: URL, of bundleID: String, sha256: String?,
+                                       in dir: URL = IPALibrary.customDir) throws -> (ipa: URL, info: IPALibrary.AppInfo) {
+        if let sha256, IPALibrary.sha256(of: file) != sha256 {
+            throw EngineError.message(L("the file isn't the one its source describes (its SHA-256 differs), so it wasn't kept"))
+        }
+        // It goes over an installed app, so it has to be that app.
+        guard IPALibrary.appInfo(at: file)?.bundleID == bundleID else {
+            throw EngineError.message(L("the file its source has isn't this app, so it wasn't kept"))
+        }
+        let picked = IPALibrary.customImports(in: dir).first
+        let ipa = try IPALibrary.replaceCustomImport(with: file, into: dir)
+        // The newest import is the one the Install tab shows.
+        if let picked, let date = picked.modified, FileManager.default.fileExists(atPath: picked.url.path),
+           picked.url.standardizedFileURL != ipa.standardizedFileURL {
+            try? FileManager.default.setAttributes([.modificationDate: date.addingTimeInterval(-1)],
+                                                   ofItemAtPath: ipa.path)
+        }
+        guard let info = IPALibrary.appInfo(at: ipa) else { throw IPALibrary.ImportError.notAnIPA }
+        return (ipa, IPACustomizationStore.forInstall(of: ipa).effectiveInfo(of: info, ipa: ipa))
     }
 
     /// The GitHub account a source is published from, read from where it is
@@ -851,6 +918,10 @@ struct SourcesView: View {
     @State private var showAdd = false
     /// The list of sources, opened from its button.
     @State private var showSources = false
+    /// Shows Update all's question.
+    @State private var confirmUpdate = false
+    /// Observed for how far an install is.
+    @Environment(Engine.self) private var engine
 
     private var listings: [SourceListing] { manager.listings(installed: appsManager.entries) }
 
@@ -864,7 +935,11 @@ struct SourcesView: View {
                 if showAdd {
                     addCard.transition(.cardAppear)
                 }
+                if appsManager.isUpdate, !appsManager.jobs.isEmpty {
+                    updateCard.transition(.cardAppear)
+                }
                 if !updates.isEmpty {
+                    if !(appsManager.isUpdate && appsManager.isRefreshing) { updateAllButton(updates) }
                     section(title: L("Updates"), listings: updates)
                         .transition(.cardAppear)
                         .cascadeItem(3)
@@ -886,6 +961,7 @@ struct SourcesView: View {
             .animation(.smooth(duration: 0.3), value: manager.states)
             .animation(.smooth(duration: 0.3), value: manager.urls)
             .animation(.smooth(duration: 0.3), value: appsManager.entries)
+            .animation(.smooth(duration: 0.3), value: appsManager.jobs)
             .animation(.smooth(duration: 0.3), value: showAdd)
             .animation(.smooth(duration: 0.3), value: showSources)
         }
@@ -894,6 +970,12 @@ struct SourcesView: View {
         .refreshable { await manager.refresh() }
         .toolbar { settingsToolbarItem(isPresented: $showSettings) }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .alert(L("Update all apps?"), isPresented: $confirmUpdate) {
+            Button(L("Cancel"), role: .cancel) {}
+            Button(L("Update all")) { appsManager.update(updates) }
+        } message: {
+            Text(appsManager.updateQuestion(updates))
+        }
         .task {
             appsManager.autoLoad()
             await manager.refreshMissing()
@@ -1048,6 +1130,69 @@ struct SourcesView: View {
     private func checkForUpdates() {
         appsManager.load()
         Task { await manager.refresh() }
+    }
+
+    // MARK: Update all
+
+    private func updateAllButton(_ updates: [SourceListing]) -> some View {
+        Button { confirmUpdate = true } label: {
+            Label(L("Update all"), systemImage: "arrow.down.circle")
+        }
+        .buttonStyle(PrimaryButtonStyle())
+        .disabled(appsManager.isWorking || appsManager.isRefreshing || engine.isRunning)
+    }
+
+    /// Update all's run, app by app, and how it went once it's over.
+    private var updateCard: some View {
+        PanelCard {
+            VStack(alignment: .leading, spacing: 12) {
+                if appsManager.isRefreshing {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(appsManager.refreshStatus ?? L("Getting ready"))
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(1)
+                    }
+                    // Only the install step reports progress.
+                    if engine.installProgress > 0, engine.installProgress < 1 {
+                        ProgressView(value: engine.installProgress).tint(Theme.accent)
+                    }
+                } else if let summary = appsManager.refreshSummary {
+                    Text(summary)
+                        .font(.subheadline.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(appsManager.jobs) { job in updateRow(job) }
+                if appsManager.isRefreshing {
+                    Button(role: .cancel) { appsManager.cancelRefresh() } label: {
+                        Text(L("Cancel")).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(SecondaryButtonStyle(), sound: .tap)
+                }
+            }
+        }
+    }
+
+    private func updateRow(_ job: RefreshJob) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                switch job.state {
+                case .pending: Image(systemName: "clock").foregroundStyle(Theme.muted)
+                case .working: ProgressView().controlSize(.mini)
+                case .done:    Image(systemName: "checkmark.circle").foregroundStyle(Theme.positive)
+                case .failed:  Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.negative)
+                }
+                Text(job.name)
+                    .font(.subheadline)
+                    .lineLimit(1)
+            }
+            if case .failed(let why) = job.state {
+                Text(why)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     // MARK: Apps

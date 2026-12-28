@@ -2404,4 +2404,58 @@ let koreanStrings: [String: String] = [
         "표시할 앱이 없습니다. 가려지거나 잠긴 앱과 LiveContainer가 복사본과 공유하는 앱은 표시되지 않습니다.",
     "Each opens straight in LiveContainer, with JIT on.":
         "각 앱은 JIT가 켜진 채 LiveContainer에서 바로 열립니다.",
+
+    // MARK: - Extensions, App IDs, LiveContainer's copies and Update all
+
+    "An App ID for each extension": "확장 프로그램마다 App ID 사용",
+    "An App ID for each extension (%d more)": "확장 프로그램마다 App ID 사용(%d개 추가)",
+    "An install is already running. Wait for it to finish, then update.":
+        "이미 설치가 진행 중입니다. 끝날 때까지 기다린 뒤 업데이트하세요.",
+    "Another LiveContainer": "다른 LiveContainer",
+    "Couldn't make %@: %@": "%@을(를) 만들 수 없습니다: %@",
+    "Downloading %@": "%@ 다운로드 중",
+    "Each extension is signed with a profile of its own, and takes one more of your Apple ID's App IDs: %d here.":
+        "확장 프로그램마다 자체 프로파일로 서명되며 Apple ID의 App ID를 하나씩 더 사용합니다. 이 앱에서는 %d개입니다.",
+    "Extensions": "확장 프로그램",
+    "Extensions are signed with the app's profile and take no App IDs. If iOS refuses the app that way, or an extension doesn't work, give each its own.":
+        "확장 프로그램은 앱의 프로파일로 서명되어 App ID를 사용하지 않습니다. 이 때문에 iOS가 앱을 거부하거나 작동하지 않는 확장 프로그램이 있으면 각각에 App ID를 지정하세요.",
+    "Extensions refused": "확장 프로그램 거부됨",
+    "Install without extensions": "확장 프로그램 없이 설치",
+    "Its Apple Watch app is left out: it can't be sideloaded with the app.":
+        "Apple Watch 앱은 제외됩니다. 앱과 함께 사이드로드할 수 없기 때문입니다.",
+    "Its widgets, share sheets and other extensions aren't installed.":
+        "위젯, 공유 시트 등 확장 프로그램은 설치되지 않습니다.",
+    "Leave out all extensions": "모든 확장 프로그램 제외",
+    "Nothing was updated.": "업데이트된 앱이 없습니다.",
+    "Runs more of LiveContainer's apps at once: a copy with its own name and icon, without SideStore, that shares its apps. It's made from this LiveContainer and picked as your .ipa. Then tap Install.":
+        "LiveContainer의 앱을 더 많이 동시에 실행합니다. 자체 이름과 아이콘이 있고 SideStore가 없으며 앱을 공유하는 사본입니다. 이 LiveContainer로 만들어져 .ipa로 선택됩니다. 그런 다음 설치를 탭하세요.",
+    "Show your App IDs": "내 App ID 보기",
+    "Signed as an App ID you have already, the app takes no new one. It replaces the app installed with it, and opens that app's data.":
+        "이미 있는 App ID로 서명하면 새 App ID를 사용하지 않습니다. 그 App ID로 설치된 앱을 대체하고 그 앱의 데이터를 엽니다.",
+    "Signed as the App ID %@, chosen under App IDs, it installs as that.":
+        "App ID에서 선택한 App ID %@(으)로 서명되어 그 ID로 설치됩니다.",
+    "Signing registers an App ID for the app and one for each extension, as set under Customize. Each counts for 7 days.":
+        "사용자화에서 설정한 대로, 서명하면 앱에 하나, 확장 프로그램마다 하나씩 App ID가 등록됩니다. 각각 7일 동안 개수에 포함됩니다.",
+    "The app's own": "앱 자체의 App ID",
+    "These are downloaded, signed with your Apple ID and installed over the copies on this device, keeping their data: %@.":
+        "다음 앱을 다운로드하고 Apple ID로 서명해 이 기기에 있는 앱 위에 설치합니다. 데이터는 유지됩니다: %@.",
+    "These are downloaded, signed with your certificate and installed over the copies on this device, keeping their data: %@.":
+        "다음 앱을 다운로드하고 내 인증서로 서명해 이 기기에 있는 앱 위에 설치합니다. 데이터는 유지됩니다: %@.",
+    "This Apple ID has no App IDs yet.": "이 Apple ID에는 아직 App ID가 없습니다.",
+    "Update all": "모두 업데이트",
+    "Update all apps?": "모든 앱을 업데이트하시겠습니까?",
+    "Updated %d of %d apps.": "앱 %d개를 업데이트했습니다(전체 %d개).",
+    "Updated.": "업데이트했습니다.",
+    "Updating %@": "%@ 업데이트 중",
+    "Your choice for %@ is saved. Tap Install again to sign it that way.":
+        "%@에 대한 선택을 저장했습니다. 설치를 다시 탭하면 그 방식으로 서명합니다.",
+    "iOS refused %@ with its extensions (%@). Install it from the Install tab: under Advanced › Customize › Extensions, give each extension an App ID or leave them out.":
+        "iOS가 확장 프로그램이 있는 %@을(를) 거부했습니다(%@). 설치 탭에서 설치하세요. 고급 › 사용자화 › 확장 프로그램에서 확장 프로그램마다 App ID를 지정하거나 제외하세요.",
+    "iOS refused %@ with its extensions signed with the app's profile. Sign it again another way? Your choice is kept for this app's refreshes.":
+        "확장 프로그램을 앱의 프로파일로 서명한 %@을(를) iOS가 거부했습니다. 다른 방식으로 다시 서명할까요? 선택은 이 앱을 갱신할 때도 적용됩니다.",
+    "iOS refused %@ with its extensions. Open iLoader X and choose how to go on.":
+        "iOS가 확장 프로그램이 있는 %@을(를) 거부했습니다. iLoader X를 열어 계속할 방법을 선택하세요.",
+    "iOS refused %@ with its extensions. Sign it again without them? Your choice is kept for this app's refreshes.":
+        "iOS가 확장 프로그램이 있는 %@을(를) 거부했습니다. 확장 프로그램 없이 다시 서명할까요? 선택은 이 앱을 갱신할 때도 적용됩니다.",
+    "the file its source has isn't this app, so it wasn't kept": "소스에 있는 파일이 이 앱이 아니므로 보관하지 않았습니다",
 ]

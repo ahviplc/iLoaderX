@@ -28,6 +28,10 @@ use crate::{
 ///
 /// `extra` are entitlements the user picked, signed in on top of the
 /// profile's for the app and its extensions alike (change 18).
+///
+/// `extension_profiles` are the profiles of the extensions that have an App ID
+/// of their own, by bundle ID (change 20): each of those gets its profile and
+/// what that grants, in place of the app's.
 pub fn sign(
     app: &mut Application,
     cert_identity: &CertificateIdentity,
@@ -35,6 +39,7 @@ pub fn sign(
     special: &Option<SpecialApp>,
     team: &DeveloperTeam,
     extra: Option<&Dictionary>,
+    extension_profiles: &[(String, Profile)],
 ) -> Result<(), Report> {
     let profile_der: &[u8] = provisioning_profile.encoded_profile.as_ref();
     let profile =
@@ -53,12 +58,28 @@ pub fn sign(
         let changed = merge_extra_entitlements(&mut entitlements, extra, &team.team_id);
         info!("Signing with {} entitlement(s) from the user's file: {}", changed.len(), changed.join(", "));
     }
+    let mut own_entitlements = Vec::new();
+    for (bundle_id, own) in extension_profiles {
+        let der: &[u8] = own.encoded_profile.as_ref();
+        let parsed = ProvisioningProfile::parse(der)
+            .context(format!("Failed to parse the provisioning profile of {bundle_id}"))?;
+        let mut grants = self::entitlements(&parsed, special, team);
+        if let Some(extra) = extra {
+            merge_extra_entitlements(&mut grants, extra, &team.team_id);
+        }
+        own_entitlements.push((bundle_id, der, grants));
+    }
 
     clear_old_signatures(app)?;
 
     let mut settings = BundleSigningSettings::new(&team.team_id, entitlements.clone(), Some(&signer));
     settings.embedded_mobileprovision = Some(profile_der);
     for bundle_id in app_extension_ids(&app.bundle) {
+        if let Some((_, der, grants)) = own_entitlements.iter().find(|(id, _, _)| **id == bundle_id) {
+            settings.embedded_mobileprovisions_by_bundle_id.insert(bundle_id.clone(), *der);
+            settings.entitlements_by_bundle_id.insert(bundle_id, grants.clone());
+            continue;
+        }
         settings
             .embedded_mobileprovisions_by_bundle_id
             .insert(bundle_id.clone(), profile_der);
@@ -68,13 +89,14 @@ pub fn sign(
     }
 
     info!(
-        "Signing {} and {} app extension(s)",
+        "Signing {} and {} app extension(s), {} with an App ID of their own",
         app.bundle
             .bundle_dir
             .file_name()
             .unwrap_or(app.bundle.bundle_dir.as_os_str())
             .to_string_lossy(),
-        settings.entitlements_by_bundle_id.len()
+        settings.entitlements_by_bundle_id.len(),
+        own_entitlements.len()
     );
     sign_bundle(&app.bundle.bundle_dir, &settings).context(format!(
         "Failed to sign bundle: {}",

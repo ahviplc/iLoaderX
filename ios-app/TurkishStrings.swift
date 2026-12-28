@@ -2384,4 +2384,59 @@ let turkishStrings: [String: String] = [
         "Listelenecek uygulama yok. Gizli ve kilitli uygulamalar ile LiveContainer'ın kopyalarıyla paylaştığı uygulamalar gösterilmez.",
     "Each opens straight in LiveContainer, with JIT on.":
         "Her biri JIT açık olarak doğrudan LiveContainer'da açılır.",
+
+    // MARK: - Extensions, App IDs, LiveContainer's copies and Update all
+
+    "An App ID for each extension": "Her uzantı için bir App ID",
+    "An App ID for each extension (%d more)": "Her uzantı için bir App ID (%d tane daha)",
+    "An install is already running. Wait for it to finish, then update.":
+        "Bir yükleme zaten sürüyor. Bitmesini bekle, sonra güncelle.",
+    "Another LiveContainer": "Başka bir LiveContainer",
+    "Couldn't make %@: %@": "%@ oluşturulamadı: %@",
+    "Downloading %@": "%@ indiriliyor",
+    "Each extension is signed with a profile of its own, and takes one more of your Apple ID's App IDs: %d here.":
+        "Her uzantı kendi profiliyle imzalanır ve Apple kimliğinin App ID'lerinden birini daha kullanır: burada %d.",
+    "Extensions": "Uzantılar",
+    "Extensions are signed with the app's profile and take no App IDs. If iOS refuses the app that way, or an extension doesn't work, give each its own.":
+        "Uzantılar uygulamanın profiliyle imzalanır ve App ID kullanmaz. iOS uygulamayı bu şekilde reddederse ya da bir uzantı çalışmazsa her birine ayrı bir App ID ver.",
+    "Extensions refused": "Uzantılar reddedildi",
+    "Install without extensions": "Uzantılar olmadan yükle",
+    "Its Apple Watch app is left out: it can't be sideloaded with the app.":
+        "Apple Watch uygulaması dışarıda bırakılır: uygulamayla birlikte yüklenemez.",
+    "Its widgets, share sheets and other extensions aren't installed.":
+        "Araç takımları, paylaşım menüleri ve diğer uzantıları yüklenmez.",
+    "Leave out all extensions": "Tüm uzantıları dışarıda bırak",
+    "Nothing was updated.": "Hiçbir şey güncellenmedi.",
+    "Runs more of LiveContainer's apps at once: a copy with its own name and icon, without SideStore, that shares its apps. It's made from this LiveContainer and picked as your .ipa. Then tap Install.":
+        "LiveContainer'ın daha çok uygulamasını aynı anda çalıştırır: kendi adı ve simgesi olan, SideStore içermeyen ve uygulamalarını paylaşan bir kopya. Bu LiveContainer'dan oluşturulur ve .ipa dosyan olarak seçilir. Ardından Yükle'ye dokun.",
+    "Show your App IDs": "App ID'lerini göster",
+    "Signed as an App ID you have already, the app takes no new one. It replaces the app installed with it, and opens that app's data.":
+        "Zaten sahip olduğun bir App ID ile imzalanan uygulama yeni bir tane kullanmaz. O App ID ile yüklü uygulamanın yerine geçer ve onun verilerini açar.",
+    "Signed as the App ID %@, chosen under App IDs, it installs as that.":
+        "App ID'ler bölümünde seçilen %@ App ID'siyle imzalanır ve onunla yüklenir.",
+    "Signing registers an App ID for the app and one for each extension, as set under Customize. Each counts for 7 days.":
+        "İmzalama, Özelleştir'de ayarlandığı gibi uygulama için bir, her uzantı için de birer App ID kaydeder. Her biri 7 gün sayılır.",
+    "The app's own": "Uygulamanın kendisininki",
+    "These are downloaded, signed with your Apple ID and installed over the copies on this device, keeping their data: %@.":
+        "Bu uygulamalar indirilecek, Apple kimliğinle imzalanacak ve verileri korunarak bu cihazdaki kopyaların üzerine yüklenecek: %@.",
+    "These are downloaded, signed with your certificate and installed over the copies on this device, keeping their data: %@.":
+        "Bu uygulamalar indirilecek, sertifikanla imzalanacak ve verileri korunarak bu cihazdaki kopyaların üzerine yüklenecek: %@.",
+    "This Apple ID has no App IDs yet.": "Bu Apple kimliğinin henüz App ID'si yok.",
+    "Update all": "Tümünü güncelle",
+    "Update all apps?": "Tüm uygulamalar güncellensin mi?",
+    "Updated %d of %d apps.": "%d / %d uygulama güncellendi.",
+    "Updated.": "Güncellendi.",
+    "Updating %@": "%@ güncelleniyor",
+    "Your choice for %@ is saved. Tap Install again to sign it that way.":
+        "%@ için seçimin kaydedildi. Bu şekilde imzalamak için Yükle'ye yeniden dokun.",
+    "iOS refused %@ with its extensions (%@). Install it from the Install tab: under Advanced › Customize › Extensions, give each extension an App ID or leave them out.":
+        "iOS, %@ uygulamasını uzantılarıyla reddetti (%@). Yükle sekmesinden yükle: Gelişmiş › Özelleştir › Uzantılar altında her uzantıya bir App ID ver ya da onları dışarıda bırak.",
+    "iOS refused %@ with its extensions signed with the app's profile. Sign it again another way? Your choice is kept for this app's refreshes.":
+        "iOS, uzantıları uygulamanın profiliyle imzalanan %@ uygulamasını reddetti. Başka bir şekilde yeniden imzalansın mı? Seçimin bu uygulamanın yenilemeleri için saklanır.",
+    "iOS refused %@ with its extensions. Open iLoader X and choose how to go on.":
+        "iOS, %@ uygulamasını uzantılarıyla reddetti. iLoader X'i aç ve nasıl devam edileceğini seç.",
+    "iOS refused %@ with its extensions. Sign it again without them? Your choice is kept for this app's refreshes.":
+        "iOS, %@ uygulamasını uzantılarıyla reddetti. Uzantılar olmadan yeniden imzalansın mı? Seçimin bu uygulamanın yenilemeleri için saklanır.",
+    "the file its source has isn't this app, so it wasn't kept":
+        "kaynağındaki dosya bu uygulama değil, bu yüzden saklanmadı",
 ]

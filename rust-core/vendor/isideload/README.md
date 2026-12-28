@@ -1161,6 +1161,22 @@ gets -20970 both times. Tests: `an_identity_is_made_with_a_macs_serial_number`,
 `a_refused_identity_is_replaced_until_apple_takes_one`, and, against Apple,
 `cargo test -- --ignored a_sign_in_against_apple` (under 5 s; it took minutes).
 
+## App IDs chosen, extensions with their own, and LiveContainer's copies (iLoader X)
+
+`src/sideload/sideloader.rs`, `application.rs`, `sign.rs`, 2026-12-28, as siboot X does it.
+
+- `sign_app` takes an `AppIdChoice`: the App ID to sign the app as, whole, in place of its bundle ID with the team's
+  ID; and whether each app extension gets an App ID and a provisioning profile of its own, where they share the
+  app's otherwise ("use main profile"). Increased Memory Limit is asked for on the app's App ID only.
+- `extension_ids` names every extension under the app's new ID, one whose ID wasn't under the app's before by its last
+  part, numbered where two would be the same. `update_bundle_id` no longer refuses such an app.
+- A copy of LiveContainer (LiveContainer2, LiveContainer3) names in its Info.plist the app group it shares
+  (`COPY_GROUP_KEY`, `ILXAppGroup`); it's signed into that one, with LiveContainer's keychain groups and
+  `PrimaryLiveContainerTeamId`.
+- `UISupportedDevices` is always taken out: it keeps an app off any device it doesn't list.
+
+Tested by the unit tests of the three files. **Not verified:** an install on an iPhone.
+
 ## Moving to a newer upstream
 
 Rebase the fork branch onto the new revision (NOTES.md, "Vendored crates"),

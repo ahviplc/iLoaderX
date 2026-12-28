@@ -373,15 +373,18 @@ enum RefreshTarget: Equatable {
     }
 
     /// `certificate` signs, or nil for the Apple ID of the team `appleTeam`
-    /// (nil when it isn't known). `installed` are all the apps on the device.
-    static func of(_ app: Copy, ipaBundleID: String, with certificate: SigningIdentityInfo?,
+    /// (nil when it isn't known), as `appID` when it has that one. `installed`
+    /// are all the apps on the device.
+    static func of(_ app: Copy, ipaBundleID: String, appID: ReusedAppID? = nil,
+                   with certificate: SigningIdentityInfo?,
                    appleTeam: String?, among installed: [Copy]) -> RefreshTarget {
         guard let certificate else {
             // An Apple ID signs an app as its bundle ID and the team's ID.
             guard let appleTeam, !appleTeam.isEmpty else {
                 return app.bundleID == ipaBundleID ? .beside(nil) : .over
             }
-            let signed = "\(ipaBundleID).\(appleTeam)"
+            let reused = appID.flatMap { $0.belongs(to: appleTeam) ? $0.identifier : nil }
+            let signed = reused ?? "\(ipaBundleID).\(appleTeam)"
             if app.bundleID == signed { return .over }
             return installed.contains { $0.bundleID == signed } ? .old(signed) : .beside(signed)
         }
@@ -424,9 +427,11 @@ struct RefreshJob: Identifiable, Equatable {
     let name: String
     /// Nil when none here is known to be the build that's installed
     /// (`OwnIPA`): only a new provisioning profile can refresh it then.
-    let ipa: URL?
+    var ipa: URL?
     /// The bundle ID in that IPA, before signing.
-    let ipaBundleID: String?
+    var ipaBundleID: String?
+    /// The team's App ID that IPA is signed as, chosen under Customize.
+    var ipaAppID: ReusedAppID? = nil
     /// Team ID the app is currently signed under (from its current profile).
     let teamID: String?
     var state: State = .pending
@@ -491,6 +496,8 @@ final class SideloadedAppsManager: ObservableObject {
     @Published private(set) var refreshStatus: String?
     /// How the last finished run went, e.g. "Refreshed 2 of 3 apps."
     @Published private(set) var refreshSummary: String?
+    /// The last run, or the one going on, is the Sources page's Update all.
+    @Published private(set) var isUpdate = false
 
     private var engine: Engine { Engine.shared }
 
@@ -634,6 +641,80 @@ final class SideloadedAppsManager: ObservableObject {
         startRefresh(selected, showsFailure: true)
     }
 
+    // MARK: - Update all
+
+    /// The Sources page's Update all: downloads each app's newest version from
+    /// its source, then signs and installs them over the ones here, one at a
+    /// time, as a refresh does.
+    func update(_ listings: [SourceListing]) {
+        guard !isRefreshing, !isWorking else { return }
+        guard !engine.isRunning, !engine.isImportingIPA else {
+            lastError = ErrorHelp.explained(L("An install is already running. Wait for it to finish, then update."))
+            return
+        }
+        let updates = SourcesManager.updates(in: listings)
+        let jobs = updates.compactMap { listing in updateJob(for: listing) }
+        guard !jobs.isEmpty else { return }
+        startRefresh(jobs, showsFailure: true,
+                     updates: Dictionary(updates.compactMap { listing in listing.installedID.map { ($0, listing) } },
+                                         uniquingKeysWith: { first, _ in first }))
+    }
+
+    /// The job that puts `listing`'s update over the app here. Its IPA comes
+    /// with the run.
+    private func updateJob(for listing: SourceListing) -> RefreshJob? {
+        guard let id = listing.installedID, let entry = entries.first(where: { $0.app.bundleID == id }) else { return nil }
+        return RefreshJob(bundleID: id, name: entry.app.name, ipa: nil, ipaBundleID: listing.app.bundleIdentifier,
+                          teamID: entry.current?.teamIdentifier)
+    }
+
+    /// What Update all asks first.
+    func updateQuestion(_ listings: [SourceListing]) -> String {
+        let jobs = SourcesManager.updates(in: listings).compactMap { listing in updateJob(for: listing) }
+        let names = jobs.map(\.name).joined(separator: ", ")
+        let question = SigningIdentityStore.shared.selected != nil
+            ? L("These are downloaded, signed with your certificate and installed over the copies on this device, keeping their data: %@.", names)
+            : L("These are downloaded, signed with your Apple ID and installed over the copies on this device, keeping their data: %@.", names)
+        let anew = namesInstalledAnew(jobs)
+        guard !anew.isEmpty else { return question }
+        return question + "\n\n" + L("Signed by another team, so installed as a new copy without its data, beside the old one: %@.",
+                                      anew.joined(separator: ", "))
+    }
+
+    /// Fetches the IPA of each job's update. One that can't be fetched fails its
+    /// job, and the rest go on.
+    private func downloadUpdates(_ updates: [String: SourceListing]) async {
+        for index in jobs.indices {
+            if Task.isCancelled { return }
+            let job = jobs[index]
+            guard let listing = updates[job.bundleID] else { continue }
+            jobs[index].state = .working
+            refreshStatus = L("Downloading %@", job.name)
+            do {
+                let (ipa, info) = try await SourcesManager.download(listing) { progress in
+                    Task { @MainActor in
+                        guard self.isRefreshing, self.refreshTask?.isCancelled == false, case .fraction(let done) = progress,
+                              self.jobs.indices.contains(index), self.jobs[index].state == .working,
+                              self.jobs[index].ipa == nil else { return }
+                        self.refreshStatus = L("Downloading %@", job.name) + " \(Int(done * 100))%"
+                    }
+                }
+                jobs[index].ipa = ipa
+                jobs[index].ipaBundleID = info.bundleID
+                jobs[index].ipaAppID = info.appID
+                jobs[index].state = .pending
+            } catch {
+                if Task.isCancelled {
+                    jobs[index].state = .pending
+                    return
+                }
+                let message = Self.text(for: error)
+                jobs[index].state = .failed(message)
+                engine.log("⛔️ Update \(job.name): \(message)")
+            }
+        }
+    }
+
     // MARK: - My apps
 
     /// The bundle IDs SideInstaller recorded installing, as of the last read.
@@ -710,15 +791,21 @@ final class SideloadedAppsManager: ObservableObject {
 
     /// Refreshes `selected` in the background, as the page lists them, with
     /// iLoader X's own copy last (`ownCopyLast`). A run that can't start
-    /// says why in a popup when `showsFailure` is set.
+    /// says why in a popup when `showsFailure` is set. `updates` are the source
+    /// releases to download first and put over the apps, by bundle ID.
     @discardableResult
-    private func startRefresh(_ selected: [RefreshJob], showsFailure: Bool) -> Task<RefreshOutcome, Never> {
+    private func startRefresh(_ selected: [RefreshJob], showsFailure: Bool,
+                              updates: [String: SourceListing] = [:]) -> Task<RefreshOutcome, Never> {
+        let isUpdate = !updates.isEmpty
+        self.isUpdate = isUpdate
         jobs = Self.ownCopyLast(selected, own: Bundle.main.bundleIdentifier)
         isRefreshing = true
         lastError = nil
         refreshSummary = nil
         refreshStatus = L("Getting ready")
-        engine.log("=== Refresh all: \(jobs.count) app(s) ===")
+        engine.log("=== \(isUpdate ? "Update" : "Refresh") all: \(jobs.count) app(s) ===")
+        // The downloads can take a while with iLoader X in the background.
+        if isUpdate { keepAlive.startAudio() }
 
         let task = Task { () -> RefreshOutcome in
             // The whole refresh is one action for Mobile Data Mode, which
@@ -728,13 +815,22 @@ final class SideloadedAppsManager: ObservableObject {
                     isRefreshing = false
                     refreshStatus = nil
                     refreshTask = nil
+                    if isUpdate { keepAlive.stopAudio() }
+                }
+                if isUpdate {
+                    await downloadUpdates(updates)
+                    guard !Task.isCancelled, jobs.contains(where: { $0.state == .pending }) else {
+                        refreshSummary = Self.updatedNotice(0, of: jobs.count)
+                        engine.log("Update all: nothing to install.")
+                        return RefreshOutcome(jobs: jobs)
+                    }
                 }
                 do {
                     try await engine.prepareRefresh()
                 } catch is CancellationError {
                     engine.log("Refresh all: stopped before it began.")
                     jobs = []
-                    return RefreshOutcome(failure: L("Nothing was refreshed."))
+                    return RefreshOutcome(failure: isUpdate ? L("Nothing was updated.") : L("Nothing was refreshed."))
                 } catch {
                     let message = Self.text(for: error)
                     if showsFailure { lastError = message }
@@ -766,7 +862,7 @@ final class SideloadedAppsManager: ObservableObject {
                 // An app with no IPA here has nothing else, with it off too.
                 var whyAgain: [String: String] = [:]
                 var whyNot: [String: String] = [:]
-                let quickJobs = jobs.filter { QuickRefresh.isOn || $0.ipa == nil }
+                let quickJobs = isUpdate ? [] : jobs.filter { QuickRefresh.isOn || $0.ipa == nil }
                 if certificate == nil, !quickJobs.isEmpty, !Task.isCancelled {
                     let (quick, why, errors) = await quickRefresh(quickJobs)
                     whyAgain = why
@@ -783,7 +879,7 @@ final class SideloadedAppsManager: ObservableObject {
                     // can't be interrupted midway.
                     if Task.isCancelled { break }
                     let job = jobs[index]
-                    if job.state == .done { continue }
+                    guard job.state == .pending else { continue }
                     let place = target(of: job, with: certificate, among: onDevice)
                     if case .old(let new) = place {
                         // Another old copy of an app this run just installed
@@ -798,7 +894,7 @@ final class SideloadedAppsManager: ObservableObject {
                         continue
                     }
                     jobs[index].state = .working
-                    refreshStatus = L("Refreshing %@", job.name)
+                    refreshStatus = isUpdate ? L("Updating %@", job.name) : L("Refreshing %@", job.name)
                     do {
                         // The quick refresh was all there is for an app with
                         // no IPA here: what stopped it, or that it has to be
@@ -819,7 +915,7 @@ final class SideloadedAppsManager: ObservableObject {
                             onDevice.append(.init(bundleID: installed,
                                                   team: certificate?.profile.teamID ?? engine.signingTeamID))
                             oldCopies.append(job.name)
-                        } else if recorded.contains(job.bundleID) {
+                        } else if isUpdate || recorded.contains(job.bundleID) {
                             // Signed from its IPA now, with today's customization.
                             InstalledAppsLedger.record(job.bundleID)
                         }
@@ -833,7 +929,7 @@ final class SideloadedAppsManager: ObservableObject {
                 }
 
                 jobs.removeAll { leftAlone.contains($0.bundleID) }
-                refreshSummary = [jobs.count == 1
+                refreshSummary = [isUpdate ? Self.updatedNotice(refreshed, of: jobs.count) : jobs.count == 1
                     ? (refreshed == 1 ? Self.refreshedNotice(withCertificate: certificate != nil)
                                       : L("Nothing was refreshed."))
                     : L("Refreshed %d of %d apps.", refreshed, jobs.count),
@@ -867,7 +963,8 @@ final class SideloadedAppsManager: ObservableObject {
                         among installed: [RefreshTarget.Copy], appleTeam: String? = nil) -> RefreshTarget {
         // With no IPA there's no signing it again anywhere else.
         guard let ipaBundleID = job.ipaBundleID else { return .over }
-        return .of(copy(of: job.bundleID, team: job.teamID), ipaBundleID: ipaBundleID, with: certificate,
+        return .of(copy(of: job.bundleID, team: job.teamID), ipaBundleID: ipaBundleID, appID: job.ipaAppID,
+                   with: certificate,
                    appleTeam: engine.signingTeamID ?? appleTeam, among: installed)
     }
 
@@ -1042,13 +1139,7 @@ final class SideloadedAppsManager: ObservableObject {
     /// keep their data, and which ones don't as they'll be new copies.
     func refreshQuestion(_ jobs: [RefreshJob]) -> String {
         let certificate = SigningIdentityStore.shared.selected?.info
-        let onDevice = installedCopies
-        let accounts = AccountStore.shared
-        let savedTeam = accounts.team(for: accounts.activeAppleID)?.teamId
-        let anew = jobs.filter {
-            if case .beside = target(of: $0, with: certificate, among: onDevice, appleTeam: savedTeam) { return true }
-            return false
-        }.map(\.name)
+        let anew = namesInstalledAnew(jobs)
         let count = jobs.count, name = jobs.first?.name ?? ""
         let question = Self.refreshQuestion(count: count, name: name, withCertificate: certificate != nil,
                                             profilesOnly: QuickRefresh.isOn || jobs.allSatisfy { $0.ipa == nil })
@@ -1056,6 +1147,19 @@ final class SideloadedAppsManager: ObservableObject {
         let warning = L("Signed by another team, so installed as a new copy without its data, beside the old one: %@.",
                         anew.joined(separator: ", "))
         return anew.count == count ? warning : question + "\n\n" + warning
+    }
+
+    /// The names of the `jobs` whose app another team signed: they'll be new
+    /// copies, without their data.
+    private func namesInstalledAnew(_ jobs: [RefreshJob]) -> [String] {
+        let certificate = SigningIdentityStore.shared.selected?.info
+        let onDevice = installedCopies
+        let accounts = AccountStore.shared
+        let savedTeam = accounts.team(for: accounts.activeAppleID)?.teamId
+        return jobs.filter {
+            if case .beside = target(of: $0, with: certificate, among: onDevice, appleTeam: savedTeam) { return true }
+            return false
+        }.map(\.name)
     }
 
     /// Stops the run after the current app finishes. Remaining apps are left
@@ -1119,7 +1223,7 @@ final class SideloadedAppsManager: ObservableObject {
             guard app.isRecorded || !candidates.isEmpty else { return nil }
             let own = OwnIPA.pick(for: app.facts, installedAs: app.build, from: candidates)
             return RefreshJob(bundleID: app.bundleID, name: app.name,
-                              ipa: own?.url, ipaBundleID: own?.bundleID,
+                              ipa: own?.url, ipaBundleID: own?.bundleID, ipaAppID: own?.appID,
                               teamID: app.teamID)
         }
     }
@@ -1160,6 +1264,12 @@ extension SideloadedAppsManager {
     /// refresh doesn't mention them.
     nonisolated static func refreshedNotice(withCertificate: Bool) -> String {
         withCertificate ? L("Refreshed.") : L("Refreshed. Its seven days start again now.")
+    }
+
+    /// How an Update all went.
+    nonisolated static func updatedNotice(_ updated: Int, of count: Int) -> String {
+        guard updated > 0 else { return L("Nothing was updated.") }
+        return count == 1 ? L("Updated.") : L("Updated %d of %d apps.", updated, count)
     }
 }
 

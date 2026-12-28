@@ -142,6 +142,7 @@ final class InstallActivity {
             _ = engine.twoFactor
             _ = engine.teamQuestion
             _ = engine.appIDCost
+            _ = engine.extensionRefusal
             _ = engine.vpnSwitchPrompt
             _ = engine.guide
         } onChange: {
@@ -295,6 +296,11 @@ final class InstallActivity {
                 : L("This Apple ID doesn't have enough App IDs left: this app needs %d, and %d are left. Each one counts for 7 days, so wait for some to expire or sign in with another Apple ID.",
                     cost.cost, cost.available ?? 0)
             return (L("App IDs for this app"), detail, "number.square.fill")
+        }
+        if let refusal = engine.extensionRefusal {
+            return (L("Extensions refused"),
+                    L("iOS refused %@ with its extensions. Open iLoader X and choose how to go on.", refusal.app),
+                    "puzzlepiece.extension.fill")
         }
         if engine.attention.isHeld {
             return (L("Tap Trust"), L("Unlock this iPhone and tap Trust when it asks."), "hand.tap.fill")

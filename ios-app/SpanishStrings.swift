@@ -2456,4 +2456,59 @@ let spanishStrings: [String: String] = [
         "No hay apps que mostrar. Las apps ocultas y bloqueadas, y las que LiveContainer comparte con sus copias, no aparecen.",
     "Each opens straight in LiveContainer, with JIT on.":
         "Cada una se abre directamente en LiveContainer, con JIT activo.",
+
+    // MARK: - Extensions, App IDs, LiveContainer's copies and Update all
+
+    "An App ID for each extension": "Un App ID para cada extensión",
+    "An App ID for each extension (%d more)": "Un App ID para cada extensión (%d más)",
+    "An install is already running. Wait for it to finish, then update.":
+        "Ya hay una instalación en curso. Espera a que termine y actualiza después.",
+    "Another LiveContainer": "Otro LiveContainer",
+    "Couldn't make %@: %@": "No se pudo crear %@: %@",
+    "Downloading %@": "Descargando %@",
+    "Each extension is signed with a profile of its own, and takes one more of your Apple ID's App IDs: %d here.":
+        "Cada extensión se firma con un perfil propio y usa un App ID más de tu Apple ID: %d en esta app.",
+    "Extensions": "Extensiones",
+    "Extensions are signed with the app's profile and take no App IDs. If iOS refuses the app that way, or an extension doesn't work, give each its own.":
+        "Las extensiones se firman con el perfil de la app y no usan App ID. Si así iOS rechaza la app, o una extensión no funciona, da uno a cada una.",
+    "Extensions refused": "Extensiones rechazadas",
+    "Install without extensions": "Instalar sin extensiones",
+    "Its Apple Watch app is left out: it can't be sideloaded with the app.":
+        "Su app para Apple Watch se deja fuera: no se puede instalar junto con la app.",
+    "Its widgets, share sheets and other extensions aren't installed.":
+        "Sus widgets, menús para compartir y demás extensiones no se instalan.",
+    "Leave out all extensions": "Excluir todas las extensiones",
+    "Nothing was updated.": "No se actualizó nada.",
+    "Runs more of LiveContainer's apps at once: a copy with its own name and icon, without SideStore, that shares its apps. It's made from this LiveContainer and picked as your .ipa. Then tap Install.":
+        "Ejecuta más apps de LiveContainer a la vez: es una copia con nombre e icono propios, sin SideStore, que comparte sus apps. Se crea a partir de este LiveContainer y queda elegida como tu .ipa. Después toca Instalar.",
+    "Show your App IDs": "Mostrar tus App ID",
+    "Signed as an App ID you have already, the app takes no new one. It replaces the app installed with it, and opens that app's data.":
+        "Firmada con un App ID que ya tienes, la app no usa uno nuevo. Sustituye a la app instalada con él y abre sus datos.",
+    "Signed as the App ID %@, chosen under App IDs, it installs as that.":
+        "Firmada con el App ID %@, elegido en App ID, se instala con ese.",
+    "Signing registers an App ID for the app and one for each extension, as set under Customize. Each counts for 7 days.":
+        "Al firmar se registra un App ID para la app y otro para cada extensión, como se indica en Personalizar. Cada uno cuenta durante 7 días.",
+    "The app's own": "El de la app",
+    "These are downloaded, signed with your Apple ID and installed over the copies on this device, keeping their data: %@.":
+        "Estas apps se descargarán, se firmarán con tu Apple ID y se instalarán sobre las copias de este dispositivo, conservando sus datos: %@.",
+    "These are downloaded, signed with your certificate and installed over the copies on this device, keeping their data: %@.":
+        "Estas apps se descargarán, se firmarán con tu certificado y se instalarán sobre las copias de este dispositivo, conservando sus datos: %@.",
+    "This Apple ID has no App IDs yet.": "Este Apple ID todavía no tiene App ID.",
+    "Update all": "Actualizar todo",
+    "Update all apps?": "¿Actualizar todas las apps?",
+    "Updated %d of %d apps.": "Actualizadas %d de %d apps.",
+    "Updated.": "Actualizada.",
+    "Updating %@": "Actualizando %@",
+    "Your choice for %@ is saved. Tap Install again to sign it that way.":
+        "Tu elección para %@ está guardada. Vuelve a tocar Instalar para firmarla así.",
+    "iOS refused %@ with its extensions (%@). Install it from the Install tab: under Advanced › Customize › Extensions, give each extension an App ID or leave them out.":
+        "iOS rechazó %@ con sus extensiones (%@). Instálala desde la pestaña Instalar: en Avanzado › Personalizar › Extensiones, da un App ID a cada extensión o exclúyelas.",
+    "iOS refused %@ with its extensions signed with the app's profile. Sign it again another way? Your choice is kept for this app's refreshes.":
+        "iOS rechazó %@ con sus extensiones firmadas con el perfil de la app. ¿Firmarla de nuevo de otra manera? Tu elección se guarda para las renovaciones de esta app.",
+    "iOS refused %@ with its extensions. Open iLoader X and choose how to go on.":
+        "iOS rechazó %@ con sus extensiones. Abre iLoader X y elige cómo seguir.",
+    "iOS refused %@ with its extensions. Sign it again without them? Your choice is kept for this app's refreshes.":
+        "iOS rechazó %@ con sus extensiones. ¿Firmarla de nuevo sin ellas? Tu elección se guarda para las renovaciones de esta app.",
+    "the file its source has isn't this app, so it wasn't kept":
+        "el archivo de su fuente no es esta app, así que no se ha guardado",
 ]

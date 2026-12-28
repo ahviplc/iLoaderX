@@ -123,15 +123,17 @@ struct PortalTests {
     @Test("The portal's answer reads whole")
     func overview() throws {
         let json = """
-        {"team_id":"T","team_name":"Me","devices":[{"name":"iPhone","udid":"u","status":"c"}],
+        {"team_id":"T","team_name":"Me","devices":[{"id":"","name":"iPhone","udid":"u","status":"c"}],
          "app_ids":[{"app_id_id":"1","identifier":"a.b","name":"A","expires":1798000000}],
          "groups":[{"id":"g","identifier":"group.a","name":"G"}],
-         "app_ids_left":null,"app_ids_max":null,"groups_error":""}
+         "profiles":[{"id":"p","name":"P","identifier":"a.b","managed":true,"expires":0}],
+         "app_ids_left":null,"app_ids_max":null,"groups_error":"","profiles_error":""}
         """
         let overview = try JSONDecoder().decode(PortalOverview.self, from: Data(json.utf8))
         #expect(overview.devices.map(\.name) == ["iPhone"])
         #expect(overview.app_ids.first?.expires == Date(timeIntervalSince1970: 1_798_000_000))
         #expect(overview.app_ids_left == nil)
+        #expect(overview.profiles.first?.managed == true && overview.profiles.first?.expiry == nil)
     }
 
     @Test("A source's SHA-256 is read in any case, and anything else left out")

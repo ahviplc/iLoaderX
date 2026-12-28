@@ -138,6 +138,27 @@ struct StoreSignInTests {
         #expect(try Data(contentsOf: library).prefix(4) == Data([0xCF, 0xFA, 0xED, 0xFE]))
     }
 
+    /// LiveContainer opens SideStore out of a framework, which dyld then takes
+    /// for the app: a library looked for in the app's folder isn't found, and
+    /// SideStore opens without it and says nothing.
+    @Test("The library lies where the store's own binary looks for it")
+    func placed() throws {
+        let app = folder.appendingPathComponent("LiveContainer.app"), inside = "Frameworks/SideStoreApp.framework"
+        #expect(StoreSignIn.loadPath == "@loader_path/Frameworks/SignInCourier.dylib")
+        let binary = app.appendingPathComponent(inside + "/SideStore")
+        #expect(StoreSignIn.libraryURL(besides: binary).path
+                    == app.path + "/" + inside + "/Frameworks/SignInCourier.dylib")
+
+        let live = try bundle("LiveContainer.app", id: "com.kdt.livecontainer.TEAM", binary: "")
+        _ = try bundle("LiveContainer.app/" + inside, id: "com.SideStore.SideStore", binary: "appleIDXcodeToken")
+        #expect(!StoreSignIn.isCarried(byAppAt: live.path))
+        let store = try #require(StoreSignIn.store(inAppAt: live))
+        let place = StoreSignIn.libraryURL(besides: store.executable)
+        try FileManager.default.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: place)
+        #expect(StoreSignIn.isCarried(byAppAt: live.path))
+    }
+
     /// The tables both stores have, as far as the library uses them.
     private func database() throws -> NSPersistentStoreCoordinator {
         func attribute(_ name: String, _ type: NSAttributeType) -> NSAttributeDescription {
@@ -209,6 +230,9 @@ struct StoreSignInTests {
         #expect(keychain.items["com.SideStore.SideStore/appleIDXcodeToken"] == Data("token".utf8))
         #expect(keychain.items["com.SideStore.SideStore/appleIDPassword"] == nil)
         #expect(defaults.bool(forKey: "isDeviceRegistered"))
+        // Or the store signs itself out at its first launch.
+        #expect(defaults.object(forKey: "firstLaunch") is Date)
+        #expect(defaults.integer(forKey: "SideStore.maintenanceCounter") == 2)
         // No secret stays in the file while the database isn't open yet.
         let left = try #require(PropertyListSerialization.propertyList(
             from: Data(contentsOf: note), format: nil) as? [String: Any])
@@ -241,6 +265,38 @@ struct StoreSignInTests {
                 + [owner?.value(forKey: "identifier") as? String ?? "no owner"]
         }
         #expect(found == ["someone@example.com", "TEAM123456", "person"])
+    }
+
+    @Test("A store that signs itself out as it starts is signed in again")
+    func signedOutAtLaunch() async throws {
+        let keychain = Keychain()
+        #expect(deliver(try writeNote(), keychain, try defaults()))
+        await MainActor.run { keychain.items = [:] }
+        var token: Data?
+        for _ in 0..<50 {
+            token = await MainActor.run { keychain.items["com.SideStore.SideStore/appleIDXcodeToken"] }
+            if token != nil { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(token == Data("token".utf8))
+    }
+
+    @Test("What the store has done already isn't done again, and the token's client info stays")
+    func startsOver() async throws {
+        let keychain = Keychain(), defaults = try defaults()
+        let before = Date(timeIntervalSince1970: 1)
+        defaults.set(before, forKey: "firstLaunch")
+        defaults.set(7, forKey: "SideStore.maintenanceCounter")
+        defaults.set("a Mac", forKey: "customAnisetteClientInfo")
+        #expect(deliver(try writeNote(), keychain, defaults))
+        #expect(defaults.object(forKey: "firstLaunch") as? Date == before)
+        #expect(defaults.integer(forKey: "SideStore.maintenanceCounter") == 7)
+        // As SideStore's sixth pass does.
+        defaults.removeObject(forKey: "customAnisetteClientInfo")
+        for _ in 0..<50 where defaults.string(forKey: "customAnisetteClientInfo") == nil {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(defaults.string(forKey: "customAnisetteClientInfo") == "a Mac")
     }
 
     @Test("A store signed in with another Apple ID is left as it is")

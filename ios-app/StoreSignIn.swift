@@ -31,7 +31,15 @@ enum StoreSignIn {
     /// The library's name in the store's Frameworks folder, and how the
     /// store's binary asks for it.
     static let libraryName = "SignInCourier.dylib"
-    static let loadPath = "@executable_path/Frameworks/SignInCourier.dylib"
+    /// From the store's own binary: LiveContainer has dyld take SideStore's
+    /// for the app's executable before it opens it, so `@executable_path`
+    /// isn't the app's folder there.
+    static let loadPath = "@loader_path/Frameworks/SignInCourier.dylib"
+
+    /// Where `loadPath` looks for the library, for the store with that binary.
+    static func libraryURL(besides executable: URL) -> URL {
+        executable.deletingLastPathComponent().appendingPathComponent("Frameworks/" + libraryName)
+    }
     /// In every SideStore build that signs in with a token: the Keychain name
     /// it keeps it under.
     private static let tokenMarker = Data("appleIDXcodeToken".utf8)
@@ -100,9 +108,11 @@ enum StoreSignIn {
                      takesToken: kind != .altStore && binary.range(of: tokenMarker) != nil)
     }
 
-    /// True when the app at `path`, unpacked or signed, carries the library.
+    /// True when the app at `path`, unpacked or signed, carries the library
+    /// where its store looks for it.
     static func isCarried(byAppAt path: String) -> Bool {
-        FileManager.default.fileExists(atPath: path + "/Frameworks/" + libraryName)
+        guard let store = store(inAppAt: URL(fileURLWithPath: path)) else { return false }
+        return FileManager.default.fileExists(atPath: libraryURL(besides: store.executable).path)
     }
 
     /// The app to sign for `ipa`, an IPA or an app already unpacked, and the
@@ -132,27 +142,25 @@ enum StoreSignIn {
         return (app, store(inAppAt: URL(fileURLWithPath: app)))
     }
 
-    /// Adds the library to `store`, in the unpacked app at `app`, before it's
-    /// signed. If that fails the store stays as it was, and asks for the Apple
+    /// Adds the library to `store`, in an unpacked app, before that's signed. If that fails the store stays as it was, and asks for the Apple
     /// ID as ever.
-    static func addLibrary(to store: Store, inAppAt app: String, log: (String) -> Void) {
-        let url = URL(fileURLWithPath: app)
+    static func addLibrary(to store: Store, log: (String) -> Void) {
         do {
-            try add(to: store, inAppAt: url)
+            try add(to: store)
             log("Added SignInCourier to the store, so it opens signed in.")
         } catch {
-            try? FileManager.default.removeItem(at: url.appendingPathComponent("Frameworks/" + libraryName))
+            try? FileManager.default.removeItem(at: libraryURL(besides: store.executable))
             log("⚠️ Couldn't have the store open signed in (\(error.localizedDescription)). It asks for the Apple ID instead.")
         }
     }
 
-    static func add(to store: Store, inAppAt app: URL) throws {
+    static func add(to store: Store) throws {
         guard let library = Bundle.main.url(forResource: "SignInCourier", withExtension: "bin") else {
             throw EngineError.message("SignInCourier is missing from this build of iLoader X")
         }
-        let frameworks = app.appendingPathComponent("Frameworks", isDirectory: true)
-        try FileManager.default.createDirectory(at: frameworks, withIntermediateDirectories: true)
-        try Data(contentsOf: library).write(to: frameworks.appendingPathComponent(libraryName))
+        let place = libraryURL(besides: store.executable)
+        try FileManager.default.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(contentsOf: library).write(to: place)
         // Weakly: should the library ever go missing, the store still opens.
         try MachOEditor.addDylib(loadPath, to: store.executable, weak: true)
     }

@@ -18,6 +18,12 @@
 // network, never logs a value, and leaves alone a store that is signed in with
 // another Apple ID.
 //
+// On the way it keeps the store from signing itself out again: both stores do
+// at their first launch, and SideStore 0.7.0 twice more in the clean-up it runs
+// once after an update, whose sixth pass also drops the client info the
+// sign-in was made with. What can be is passed over, and for half a minute a
+// sign-in that goes all the same is put back.
+//
 // The note is a property list:
 //
 //   format    1
@@ -64,6 +70,46 @@ static NSString *text(NSDictionary *from, NSString *key) {
 
 static void removeNote(NSString *path) {
     [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+}
+
+// MARK: What signs the store out as it starts
+
+/// SideStore's `MaintenanceManager`: passes 1 and 2 only empty the Keychain
+/// and sign out, the later ones move files.
+static NSString *const kPasses = @"SideStore.maintenanceCounter";
+static const NSInteger kPassesThatSignOut = 2;
+
+static void passOverSignOuts(NSUserDefaults *defaults, NSArray *services) {
+    if (![defaults objectForKey:@"firstLaunch"]) [defaults setObject:[NSDate date] forKey:@"firstLaunch"];
+    if (![services containsObject:@"com.SideStore.SideStore"]) return;
+    NSNumber *done = [defaults objectForKey:kPasses];
+    if (![done isKindOfClass:NSNumber.class] || done.integerValue < kPassesThatSignOut) {
+        [defaults setObject:@(kPassesThatSignOut) forKey:kPasses];
+    }
+}
+
+/// Puts back the client info the token goes with if the store drops it while it
+/// starts, as pass 6 does; the default it falls back to is one Apple refuses.
+static void keepClientInfo(NSUserDefaults *defaults) {
+    NSMutableDictionary *kept = [NSMutableDictionary dictionary];
+    for (NSString *name in @[ @"customAnisetteClientInfo", @"customAnisetteUserAgent" ]) {
+        id value = [defaults objectForKey:name];
+        if ([value isKindOfClass:NSString.class]) kept[name] = value;
+    }
+    if (kept.count == 0) return;
+    void (^putBack)(void) = ^{
+        for (NSString *name in kept) {
+            if (![defaults objectForKey:name]) [defaults setObject:kept[name] forKey:name];
+        }
+    };
+    // Named in full, not linked: where it's exported from changed between iOS versions.
+    id observer = [NSNotificationCenter.defaultCenter
+        addObserverForName:@"NSUserDefaultsDidChangeNotification" object:nil queue:nil
+                usingBlock:^(NSNotification *change) { putBack(); }];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter removeObserver:observer];
+        putBack();
+    });
 }
 
 // MARK: Database
@@ -127,6 +173,27 @@ static BOOL activate(NSManagedObjectContext *context, NSDictionary *account, NSD
     return NO;
 }
 
+/// The store's database, once the account is active in it.
+static __weak NSPersistentStoreCoordinator *theDatabase;
+
+/// `activate` on a queue of its own; `then` is told how it went.
+static void activateIn(NSPersistentStoreCoordinator *coordinator, NSDictionary *account, NSDictionary *team,
+                       void (^then)(BOOL saved)) {
+    NSManagedObjectContext *context =
+        [[NSManagedObjectContext alloc] initWithConcurrencyType:NSPrivateQueueConcurrencyType];
+    context.persistentStoreCoordinator = coordinator;
+    context.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy;
+    [context performBlock:^{
+        BOOL saved = NO;
+        @try {
+            saved = activate(context, account, team);
+        } @catch (NSException *exception) {
+            NSLog(@"[SignInCourier] The store's database isn't one this knows (%@).", exception.name);
+        }
+        then(saved);
+    }];
+}
+
 /// Waits for the store to open its database, then marks the account and team
 /// active in it. A store updating an older database opens passing ones on the
 /// way, so what has just been opened is looked at again a moment later.
@@ -141,29 +208,42 @@ static void activateWhenOpen(NSString *path, NSDictionary *account, NSDictionary
             NSPersistentStoreCoordinator *coordinator = opened;
             if (done || !coordinator || coordinator.persistentStores.count == 0 || !isStoreDatabase(coordinator)) return;
             done = YES;
-            NSManagedObjectContext *context =
-                [[NSManagedObjectContext alloc] initWithConcurrencyType:NSPrivateQueueConcurrencyType];
-            context.persistentStoreCoordinator = coordinator;
-            context.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy;
-            [context performBlock:^{
-                BOOL saved = NO;
-                @try {
-                    saved = activate(context, account, team);
-                } @catch (NSException *exception) {
-                    NSLog(@"[SignInCourier] The store's database isn't one this knows (%@).", exception.name);
-                }
+            activateIn(coordinator, account, team, ^(BOOL saved) {
                 removeNote(path);
                 if (saved) NSLog(@"[SignInCourier] The store is signed in.");
                 dispatch_async(dispatch_get_main_queue(), ^{
+                    if (saved) theDatabase = opened;
                     if (observer) [NSNotificationCenter.defaultCenter removeObserver:observer];
                     observer = nil;
                 });
-            }];
+            });
         });
     }];
 }
 
+/// Looks every second, `seconds` times, whether the store has signed itself out
+/// while it starts, and signs it in again.
+static void watch(int seconds, BOOL (^isSignedOut)(void), void (^signInAgain)(void)) {
+    if (seconds == 0) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (isSignedOut()) signInAgain();
+        watch(seconds - 1, isSignedOut, signInAgain);
+    });
+}
+
 // MARK: The note
+
+/// NO when the Keychain refuses one.
+static BOOL putItems(NSDictionary *items, NSArray *services, SICKeychainWrite write) {
+    for (NSString *service in services) {
+        if (![service isKindOfClass:NSString.class]) continue;
+        for (NSString *name in allowedItems()) {
+            NSData *value = bytes(items[name]);
+            if (value && !write(service, name, value)) return NO;
+        }
+    }
+    return YES;
+}
 
 BOOL SICDeliver(NSString *path, NSUserDefaults *defaults, SICKeychainRead read, SICKeychainWrite write) {
     NSData *data = [NSData dataWithContentsOfFile:path];
@@ -195,17 +275,22 @@ BOOL SICDeliver(NSString *path, NSUserDefaults *defaults, SICKeychainRead read, 
                 return NO;
             }
         }
-        for (NSString *service in services) {
-            if (![service isKindOfClass:NSString.class]) continue;
-            for (NSString *name in allowedItems()) {
-                NSData *value = bytes(items[name]);
-                if (value && !write(service, name, value)) {
-                    // Before the first unlock, say: the next launch tries again.
-                    NSLog(@"[SignInCourier] The Keychain refused an item; trying again at the next launch.");
-                    return NO;
-                }
-            }
+        if (!putItems(items, services, write)) {
+            // Before the first unlock, say: the next launch tries again.
+            NSLog(@"[SignInCourier] The Keychain refused an item; trying again at the next launch.");
+            return NO;
         }
+        watch(30, ^BOOL{
+            for (NSString *service in services) {
+                if ([service isKindOfClass:NSString.class] && !read(service, kEmail).length) return YES;
+            }
+            return NO;
+        }, ^{
+            NSLog(@"[SignInCourier] The store signed itself out as it started; signing it in again.");
+            putItems(items, services, write);
+            NSPersistentStoreCoordinator *coordinator = theDatabase;
+            if (coordinator) activateIn(coordinator, account, team, ^(BOOL saved) {});
+        });
         // The secrets leave the note before anything else can go wrong.
         NSMutableDictionary *rest = [note mutableCopy];
         [rest removeObjectForKey:@"keychain"];
@@ -214,6 +299,8 @@ BOOL SICDeliver(NSString *path, NSUserDefaults *defaults, SICKeychainRead read, 
         if (![left writeToFile:path atomically:YES]) removeNote(path);
     }
 
+    passOverSignOuts(defaults, typed(note, @"services", NSArray.class));
+    keepClientInfo(defaults);
     NSDictionary *settings = typed(note, @"defaults", NSDictionary.class);
     for (NSString *name in allowedDefaults()) {
         NSNumber *value = typed(settings, name, NSNumber.class);

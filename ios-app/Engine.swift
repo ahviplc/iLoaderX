@@ -3422,7 +3422,7 @@ final class Engine {
             let app = try await onSignQueue { try self.appToSign(ipa: ipa, findsStore: true) }
             do {
                 if let store = app.store, try await settleHow(store) {
-                    try await onSignQueue { StoreSignIn.addLibrary(to: store, inAppAt: app.path) { self.log($0) } }
+                    try await onSignQueue { StoreSignIn.addLibrary(to: store) { self.log($0) } }
                 }
                 try Task.checkCancellation()
             } catch {

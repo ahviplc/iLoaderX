@@ -662,7 +662,9 @@ Compared with SideInstaller 2.7.2 (`8779c7e`), as its licence asks:
   installs use the same sign-in while it has a day left. Answer **Not now**, or let it fail, and the app is installed
   all the same and asks for the Apple ID. Madeira gets one too, when anisette is made on this iPhone. An old, plain
   `Account.sideconf`, for which newer SideStore builds ask a “File Password” at every launch, is deleted
-  (`Engine.storeSignIn`, `rust-core/src/store_login.rs`). **Not run on an iPhone yet.**
+  (`Engine.storeSignIn`, `rust-core/src/store_login.rs`). SignInCourier also lies beside SideStore itself now: inside
+  LiveContainer, iOS didn't find it in the app's folder and opened SideStore without it. And it keeps SideStore from
+  signing itself out at its first launch and after an update. **Not run on an iPhone yet.**
 - **Anisette made on this iPhone** (1.8.1, Settings › Anisette Server and Tools › Developer
   portal, off by default): the data Apple asks a Mac for at sign-in, made by **macOS's own ADI daemon**
   instead of a server. iLoader X downloads it from Apple's servers, out of a macOS installer's recovery

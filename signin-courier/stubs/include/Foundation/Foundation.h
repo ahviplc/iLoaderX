@@ -55,16 +55,20 @@ __attribute__((objc_root_class)) @interface NSObject <NSObject>
 @end
 @interface NSDate : NSObject
 @property (readonly) NSTimeInterval timeIntervalSinceNow;
++ (instancetype)date;
 @end
 @interface NSNumber : NSObject
 + (NSNumber *)numberWithBool:(BOOL)value;
 + (NSNumber *)numberWithInt:(int)value;
++ (NSNumber *)numberWithInteger:(NSInteger)value;
+@property (readonly) NSInteger integerValue;
 @end
 @interface NSArray<T> : NSObject
 @property (readonly) NSUInteger count;
 @property (readonly) T firstObject;
 + (instancetype)arrayWithObjects:(const id [])objects count:(NSUInteger)count;
 - (T)objectAtIndexedSubscript:(NSUInteger)index;
+- (BOOL)containsObject:(T)object;
 - (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)state objects:(id __unsafe_unretained [])buffer count:(NSUInteger)len;
 @end
 @protocol NSCopying
@@ -72,6 +76,9 @@ __attribute__((objc_root_class)) @interface NSObject <NSObject>
 @interface NSDictionary<K, V> : NSObject
 + (instancetype)dictionaryWithObjects:(const id [])objects forKeys:(const id [])keys count:(NSUInteger)count;
 - (V)objectForKeyedSubscript:(K)key;
++ (instancetype)dictionary;
+@property (readonly) NSUInteger count;
+- (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)state objects:(id __unsafe_unretained [])buffer count:(NSUInteger)len;
 @end
 @interface NSMutableDictionary<K, V> : NSDictionary<K, V>
 - (void)setObject:(V)object forKeyedSubscript:(K)key;

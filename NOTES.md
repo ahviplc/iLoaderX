@@ -2804,4 +2804,18 @@ identity made for another app”). The token can't be renewed by SideStore, so o
 handed over. `SideStoreAnisetteHandoff.applySettings(madeWith:)` pins the server and the client info. Signing out
 drops these too. Side by Side still hands over no sign-in: the Apple ID there is often someone else's.
 
-Not yet run on an iPhone. The Rust side is tested on local servers; the Swift side by the simulator's tests, once CI runs them.
+Run on an iPhone by siboot X's user, the sign-in was made and handed over, and SideStore still asked for the Apple ID.
+Two more faults, in how the library is added, not in the sign-in:
+
+- **It was never loaded inside LiveContainer.** `overwriteExecPath` (LCBootstrap.m) has dyld take
+  `SideStoreApp.framework/SideStore` for the main executable before opening it, so `@executable_path/Frameworks` is the
+  framework's, while the library was in the app's; the load is weak, so nothing said so. It's `@loader_path` now, with
+  the library in the store's own `Frameworks` (`StoreSignIn.libraryURL`).
+- **SideStore signs itself out as it starts.** `AppDelegate` does at the first launch (`firstLaunch` unset; AltStore
+  too), and `MaintenanceManager` in passes 1 and 2, whose count nightly 542 keeps in the app group's
+  `.maintenance_counter` and later ones in the defaults as well. The library sets both defaults, and for 30 seconds
+  signs the store in again when its email leaves the Keychain; signing out by hand within those seconds of the first
+  opening doesn't last. Pass 6 drops the client info, for a default spelled `macOS`: put back for 20 seconds.
+
+Checked on nightly 542's IPA: signed, the library is where the binary looks for it, and sealed. The library itself is
+built here but runs only on iOS or in the simulator's tests: **not yet run**.

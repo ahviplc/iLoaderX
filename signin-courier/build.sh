@@ -21,7 +21,7 @@ trap 'rm -rf "$WORK"' EXIT
   -Os -fobjc-arc -fobjc-arc-exceptions -fblocks -fexceptions -fobjc-exceptions -fvisibility=hidden \
   -Wall -Werror -c SignInCourier.m -o "$WORK/courier.o"
 "$LD" -arch arm64 -platform_version ios 15.0 18.0 -dylib -fixup_chains -dead_strip -x \
-  -install_name @executable_path/Frameworks/SignInCourier.dylib \
+  -install_name @loader_path/Frameworks/SignInCourier.dylib \
   -o "$WORK/courier.dylib" "$WORK/courier.o" \
   stubs/lib/libSystem.tbd stubs/lib/libobjc.tbd stubs/lib/Foundation.tbd stubs/lib/CoreFoundation.tbd \
   stubs/lib/CoreData.tbd stubs/lib/Security.tbd

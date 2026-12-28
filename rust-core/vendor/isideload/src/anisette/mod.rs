@@ -2,6 +2,7 @@ pub mod client_config;
 pub mod macos_adi;
 pub mod remote_v3;
 
+use crate::SideloadError;
 use crate::auth::grandslam::GrandSlam;
 use plist::Dictionary;
 use plist_macro::plist;
@@ -50,6 +51,63 @@ pub struct AnisetteData {
 /// there alone, and an identity from before that Apple took is kept.
 pub const SERIAL_HEADER: &str = "X-Apple-I-SRL-NO";
 pub const SERIAL: &str = "C02000000000";
+
+/// Every sideloader's identities say that same number, so Apple may refuse it
+/// one day. After this many refused in a sign-in, the next are made without a
+/// number, for the old odds (SideInstaller 2.7.4). One set by hand is always
+/// said.
+const SERIAL_TRIES: usize = 2;
+
+/// Which serial number the next identity is made with.
+#[derive(Default)]
+pub(crate) struct SerialNumber {
+    /// Identities made in this sign-in with `SERIAL` that Apple refused, or
+    /// wouldn't make.
+    refusals: usize,
+    /// The identity in use was made in this sign-in with `SERIAL`.
+    said: bool,
+}
+
+impl SerialNumber {
+    /// `own` is the one set by hand.
+    pub(crate) fn next<'a>(&self, own: Option<&'a str>) -> Option<&'a str> {
+        own.or((self.refusals < SERIAL_TRIES).then_some(SERIAL))
+    }
+
+    pub(crate) fn made(&mut self, with_ours: bool) {
+        self.said = with_ours;
+    }
+
+    /// Apple refused the identity in use (-29004).
+    pub(crate) fn identity_refused(&mut self) {
+        if std::mem::take(&mut self.said) {
+            self.refused();
+        }
+    }
+
+    pub(crate) fn refused(&mut self) {
+        self.refusals += 1;
+        if self.refusals == SERIAL_TRIES {
+            tracing::warn!(
+                "Apple refused {SERIAL_TRIES} anisette identities made with a serial number; the next are made without"
+            );
+        }
+    }
+}
+
+/// Whether Apple turned down one of the two requests that make an identity: an
+/// error number, or an HTTP error, as its edge has given clients it blocks. Not
+/// a 429, which is about how many were asked for.
+pub(crate) fn turned_down(report: &Report) -> bool {
+    report.iter_reports().any(|cause| {
+        matches!(
+            cause.downcast_current_context::<SideloadError>(),
+            Some(SideloadError::AuthWithMessage(..))
+        ) || cause
+            .downcast_current_context::<reqwest::Error>()
+            .is_some_and(|e| e.is_status() && e.status() != Some(reqwest::StatusCode::TOO_MANY_REQUESTS))
+    })
+}
 
 impl AnisetteData {
     pub fn get_headers(&self) -> HashMap<String, String> {

@@ -26,8 +26,8 @@ use uuid::Uuid;
 
 use crate::SideloadError;
 use crate::anisette::client_config::ClientConfig;
-use crate::anisette::{AnisetteClientInfo, AnisetteData, AnisetteProvider, SERIAL_HEADER};
-use crate::auth::grandslam::GrandSlam;
+use crate::anisette::{AnisetteClientInfo, AnisetteData, AnisetteProvider, SERIAL_HEADER, SerialNumber, turned_down};
+use crate::auth::grandslam::{GrandSlam, GrandSlamErrorChecker};
 use crate::util::plist::PlistDataExtract;
 use crate::util::storage::SideloadingStorage;
 
@@ -96,11 +96,13 @@ impl Identity {
         hex::encode(Sha256::digest(sixteen(&self.identifier).unwrap_or_default()))
     }
 
-    fn headers(&self, config: &ClientConfig) -> Result<HeaderMap, Report> {
+    fn headers(&self, config: &ClientConfig, serial: Option<&str>) -> Result<HeaderMap, Report> {
         let mut headers = HeaderMap::new();
         headers.insert("X-Apple-I-MD-LU", HeaderValue::from_str(&self.local_user(config))?);
         headers.insert("X-Mme-Device-Id", HeaderValue::from_str(&self.device_id(config))?);
-        headers.insert(SERIAL_HEADER, HeaderValue::from_str(config.serial())?);
+        if let Some(serial) = serial {
+            headers.insert(SERIAL_HEADER, HeaderValue::from_str(serial)?);
+        }
         Ok(headers)
     }
 
@@ -141,13 +143,14 @@ pub struct MacosAdiProvider {
     first: Mutex<Option<(Passwords, SystemTime)>>,
     /// This is a full sign-in, not a saved token's use.
     full_sign_in: bool,
+    serial: SerialNumber,
 }
 
 impl MacosAdiProvider {
     pub fn new(storage: Box<dyn SideloadingStorage>) -> Self {
         let config = ClientConfig::load(storage.as_ref());
         let identity = Self::load(storage.as_ref(), &config);
-        Self { storage, config, identity: Mutex::new(identity), daemon: None, first: Mutex::new(None), full_sign_in: false }
+        Self { storage, config, identity: Mutex::new(identity), daemon: None, first: Mutex::new(None), full_sign_in: false, serial: SerialNumber::default() }
     }
 
     fn identity(&self) -> std::sync::MutexGuard<'_, Option<Identity>> {
@@ -287,6 +290,7 @@ impl MacosAdiProvider {
         daemon: &[u8],
         config: &ClientConfig,
         gs: Arc<GrandSlam>,
+        serial: Option<&str>,
     ) -> Result<(Identity, Passwords), Report> {
         let (start, finish) = (gs.get_url("midStartProvisioning")?, gs.get_url("midFinishProvisioning")?);
         let mut identity = Identity::new();
@@ -294,9 +298,11 @@ impl MacosAdiProvider {
 
         let body = plist!(dict { "Header": {}, "Request": {} });
         let reply = gs
-            .plist_request(&start, &body, Some(identity.headers(config)?), false)
+            .plist_request(&start, &body, Some(identity.headers(config, serial)?), false)
             .await
-            .context("Failed to send start provisioning request")?;
+            .context("Failed to send start provisioning request")?
+            .check_grandslam_error()
+            .context("Apple turned down the start provisioning request")?;
         let spim = BASE64_STANDARD.decode(reply.get_str("spim")?)?;
         let (cpim, session) = adi.start_provisioning(&spim).map_err(failed)?;
 
@@ -305,9 +311,11 @@ impl MacosAdiProvider {
             "Request": { "cpim": BASE64_STANDARD.encode(cpim) }
         });
         let reply = gs
-            .plist_request(&finish, &body, Some(identity.headers(config)?), false)
+            .plist_request(&finish, &body, Some(identity.headers(config, serial)?), false)
             .await
-            .context("Failed to send end provisioning request")?;
+            .context("Failed to send end provisioning request")?
+            .check_grandslam_error()
+            .context("Apple turned down the end provisioning request")?;
         let ptm = BASE64_STANDARD.decode(reply.get_str("ptm")?)?;
         let tk = BASE64_STANDARD.decode(reply.get_str("tk")?)?;
         adi.set_now(now());
@@ -356,6 +364,7 @@ impl AnisetteProvider for MacosAdiProvider {
     /// `RemoteV3AnisetteProvider::refuse_identity`). A full sign-in only starts
     /// once the saved token is of no use, so nothing is lost with this one.
     fn refuse_identity(&mut self) -> bool {
+        self.serial.identity_refused();
         *self.identity() = None;
         *self.first() = None;
         if let Err(e) = self.storage.delete(&identity_key(&self.config)) {
@@ -380,9 +389,21 @@ impl AnisetteProvider for MacosAdiProvider {
         };
         if rejected || !self.has_identity() {
             info!("On-device anisette: provisioning a new identity with Apple");
-            let (identity, passwords) = Self::make_identity(&daemon, &self.config, gs)
-                .await
-                .context("On-device anisette couldn't be provisioned")?;
+            let own = self.config.serial();
+            let serial = self.serial.next(own);
+            let mut ours = own.is_none() && serial.is_some();
+            let mut made = Self::make_identity(&daemon, &self.config, gs.clone(), serial).await;
+            if let Err(e) = &made
+                && ours
+                && turned_down(e)
+            {
+                warn!("Apple turned down a new anisette identity with a serial number; making it without: {e}");
+                self.serial.refused();
+                ours = false;
+                made = Self::make_identity(&daemon, &self.config, gs, None).await;
+            }
+            let (identity, passwords) = made.context("On-device anisette couldn't be provisioned")?;
+            self.serial.made(ours);
             self.save(&identity)?;
             *self.identity() = Some(identity);
             *self.first() = Some((passwords, SystemTime::now()));
@@ -495,10 +516,11 @@ mod tests {
 
         // Provisioned as it, and kept beside iLoader X's own.
         let made = Identity { provisioned_as: info.client_info, ..whole() };
-        let told = made.headers(&provider.config).unwrap();
+        let told = made.headers(&provider.config, provider.serial.next(provider.config.serial())).unwrap();
         assert_eq!(told["X-Apple-I-MD-LU"], "0");
         assert_eq!(told["X-Mme-Device-Id"], "01234567-89AB-CDEF-0123-456789ABCDEF");
         assert_eq!(told[SERIAL_HEADER], crate::anisette::SERIAL, "C02X isn't a Mac's");
+        assert!(!made.headers(&provider.config, None).unwrap().contains_key(SERIAL_HEADER));
         provider.save(&made).unwrap();
         *provider.identity() = Some(made);
         provider.require_current_mac_identity();

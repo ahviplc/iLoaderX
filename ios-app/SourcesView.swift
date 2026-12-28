@@ -1,4 +1,5 @@
 import CryptoKit
+import ImageIO
 import SwiftUI
 
 // MARK: - Source format
@@ -480,8 +481,16 @@ final class SourcesManager: ObservableObject {
     }
 
     /// The sources, in the order they were added.
-    @Published private(set) var urls: [URL] = []
-    @Published private(set) var states: [URL: SourceState] = [:]
+    @Published private(set) var urls: [URL] = [] {
+        didSet { sortedApps = nil }
+    }
+    @Published private(set) var states: [URL: SourceState] = [:] {
+        didSet { sortedApps = nil }
+    }
+    /// Every app of every loaded source, by name. Kept until a source
+    /// changes: a big source has thousands, and the page asks on every redraw
+    /// (SideInstaller 2.7.4).
+    private var sortedApps: [OfferedApp]?
     /// Why fetching a loaded source again failed. It keeps the apps it had,
     /// and its row says so.
     @Published private(set) var refreshErrors: [URL: String] = [:]
@@ -547,32 +556,58 @@ final class SourcesManager: ObservableObject {
     /// both offer is listed under each.
     func listings(installed apps: [SideloadedAppStatus]) -> [SourceListing] {
         let releases = SourceReleaseLedger.installed()
-        return urls.flatMap { url -> [SourceListing] in
-            guard case .loaded(let source)? = states[url] else { return [] }
-            return source.apps.map { app -> SourceListing in
-                let installed = Self.installedApp(of: app, in: apps)
-                return SourceListing(app: app, sourceURL: url, sourceName: Self.name(of: source, at: url),
-                                     installedVersion: installed?.version,
-                                     installedBuild: installed?.build,
-                                     installedRelease: installed.flatMap { releases[$0.bundleID] },
-                                     installedID: installed?.bundleID)
-            }
+        let copies = Self.copies(in: apps.map(\.app))
+        return offeredApps().map { offered -> SourceListing in
+            let installed = copies[offered.app.bundleIdentifier]
+            return SourceListing(app: offered.app, sourceURL: offered.sourceURL,
+                                 sourceName: offered.sourceName,
+                                 installedVersion: installed?.version,
+                                 installedBuild: installed?.build,
+                                 installedRelease: installed.flatMap { releases[$0.bundleID] },
+                                 installedID: installed?.bundleID)
         }
-        .sorted { $0.app.name.localizedCaseInsensitiveCompare($1.app.name) == .orderedAscending }
     }
 
-    /// The copy of `app` on this iPhone, from what the Sideloaded apps page
-    /// read. iLoader X signs an app as `<bundle id>.<team id>`, so that
-    /// counts as the same app.
-    static func installedApp(of app: SourceApp, in apps: [SideloadedAppStatus]) -> SideloadedApp? {
-        apps.first {
-            ProfileMatcher.installed($0.app.bundleID, isBuiltFrom: app.bundleIdentifier, teamID: nil)
-        }?.app
+    /// An app with the source that offers it.
+    private struct OfferedApp {
+        let app: SourceApp
+        let sourceURL: URL
+        let sourceName: String
+    }
+
+    private func offeredApps() -> [OfferedApp] {
+        if let sortedApps { return sortedApps }
+        let sorted = urls.flatMap { url -> [OfferedApp] in
+            guard case .loaded(let source)? = states[url] else { return [] }
+            let name = Self.name(of: source, at: url)
+            return source.apps.map { OfferedApp(app: $0, sourceURL: url, sourceName: name) }
+        }
+        .sorted { $0.app.name.localizedCaseInsensitiveCompare($1.app.name) == .orderedAscending }
+        sortedApps = sorted
+        return sorted
+    }
+
+    /// What the Sideloaded apps page read, by the bundle ID a source has each
+    /// app under. iLoader X signs an app as `<bundle id>.<team id>`, so that
+    /// counts as the same app (`ProfileMatcher.installed`); of two copies, the
+    /// first. A table, as it's looked up for every app of every source.
+    nonisolated static func copies(in apps: [SideloadedApp]) -> [String: SideloadedApp] {
+        var copies: [String: SideloadedApp] = [:]
+        for app in apps {
+            var ids = [app.bundleID]
+            if let dot = app.bundleID.lastIndex(of: ".") {
+                let original = String(app.bundleID[..<dot])
+                if ProfileMatcher.installed(app.bundleID, isBuiltFrom: original, teamID: nil) { ids.append(original) }
+            }
+            for id in ids where copies[id] == nil { copies[id] = app }
+        }
+        return copies
     }
 
     /// How many apps on this iPhone a source has a newer version of.
     func updateCount(installed apps: [SideloadedAppStatus]) -> Int {
-        listings(installed: apps).filter(\.hasUpdate).count
+        guard !apps.isEmpty else { return 0 }
+        return listings(installed: apps).filter(\.hasUpdate).count
     }
 
     /// The updates among `listings`, one for each app on this iPhone: where two
@@ -754,9 +789,13 @@ final class SourcesManager: ObservableObject {
     private func fetchAll() async {
         let all = urls
         guard !all.isEmpty else { return }
-        for url in all where !isLoaded(url) {
+        let unread = all.filter { !isLoaded($0) }
+        for url in unread { states[url] = .loading }
+        for url in unread {
             // What it had last time shows until it answers, and if it doesn't.
-            states[url] = Self.kept(of: url).map(SourceState.loaded) ?? .loading
+            // Read off the main thread: a big source's JSON is megabytes.
+            let kept = await Task.detached(priority: .userInitiated) { Self.kept(of: url) }.value
+            if let kept, case .loading? = states[url] { states[url] = .loaded(kept) }
         }
         await withTaskGroup(of: (URL, SourceState).self) { group in
             for url in all {
@@ -1199,19 +1238,25 @@ struct SourcesView: View {
 
     private func section(title: String, listings: [SourceListing]) -> some View {
         PanelCard {
-            VStack(alignment: .leading, spacing: 4) {
+            // Lazy, so only the rows on screen are built and only their icons
+            // are fetched: one source can list thousands of apps (SideInstaller
+            // 2.7.4). Each row is one view, line included: a stack told how
+            // many views a row has only by building it builds every row.
+            LazyVStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 8)
                 ForEach(Array(listings.enumerated()), id: \.element.id) { index, listing in
-                    if index > 0 { Divider().overlay(Theme.hairline) }
-                    NavigationLink {
-                        SourceAppView(listing: listing, manager: manager)
-                    } label: {
-                        SourceAppRow(listing: listing)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if index > 0 { Divider().overlay(Theme.hairline) }
+                        NavigationLink {
+                            SourceAppView(listing: listing, manager: manager)
+                        } label: {
+                            SourceAppRow(listing: listing)
+                        }
+                        .buttonStyle(.plain, sound: .tick)
                     }
-                    .buttonStyle(.plain, sound: .tick)
                 }
             }
         }
@@ -1392,6 +1437,58 @@ private struct Tag: View {
     }
 }
 
+/// Pictures read from a link at the size they are drawn. A source's icons are
+/// often full-size PNGs; decoded whole on the main thread, a few hundred of
+/// them hang the page. These are decoded small, off it, and kept while the
+/// app is open.
+enum IconThumbnails {
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 500
+        return cache
+    }()
+
+    private static func key(_ url: URL, _ pixels: Int) -> NSString {
+        "\(pixels)|\(url.absoluteString)" as NSString
+    }
+
+    /// The picture, when it was read before.
+    static func kept(_ url: URL, pixels: Int) -> UIImage? {
+        cache.object(forKey: key(url, pixels))
+    }
+
+    /// Fetches and decodes the picture; nil when it can't be fetched or isn't
+    /// a picture.
+    static func load(_ url: URL, pixels: Int) async -> UIImage? {
+        if let image = kept(url, pixels: pixels) { return image }
+        guard let fetched = try? await URLSession.shared.data(from: url), !Task.isCancelled else {
+            return nil
+        }
+        let data = fetched.0
+        let image = await Task.detached(priority: .utility) {
+            Self.thumbnail(of: data, pixels: pixels)
+        }.value
+        if let image { cache.setObject(image, forKey: key(url, pixels)) }
+        return image
+    }
+
+    /// `data` as a picture no larger than `pixels` on its longer side, already
+    /// decoded. Nil when `data` isn't a picture.
+    static func thumbnail(of data: Data, pixels: Int) -> UIImage? {
+        let unread: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard pixels > 0,
+              let source = CGImageSourceCreateWithData(data as CFData, unread as CFDictionary) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: pixels,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: image)
+    }
+}
+
 /// An app's icon from its source, or a plain tile while it loads or when it
 /// has none. With `fallback`, that picture is tried when `url` fails (a
 /// developer with no GitHub picture shows their app's icon). `round` draws a
@@ -1402,13 +1499,18 @@ struct AppIconView: View {
     let side: CGFloat
     var round = false
 
+    @Environment(\.displayScale) private var displayScale
+    /// The picture once it is read, with the link it was read for.
+    @State private var loaded: (url: URL, image: UIImage)?
+
+    /// The side in pixels: pictures are decoded at this size, not at their own.
+    private var pixels: Int { Int((side * displayScale).rounded(.up)) }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: round ? side / 2 : side * 0.225, style: .continuous)
-        AsyncImage(url: url) { phase in
-            if let image = phase.image {
-                image.resizable().scaledToFill()
-            } else if case .failure = phase, let fallback {
-                AppIconView(url: fallback, side: side, round: round)
+        Group {
+            if let image = shownImage {
+                Image(uiImage: image).resizable().scaledToFill()
             } else {
                 placeholder
             }
@@ -1416,6 +1518,22 @@ struct AppIconView: View {
         .frame(width: side, height: side)
         .clipShape(shape)
         .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 1))
+        .task(id: url) {
+            guard let url, shownImage == nil else { return }
+            var image = await IconThumbnails.load(url, pixels: pixels)
+            if image == nil, let fallback {
+                image = await IconThumbnails.load(fallback, pixels: pixels)
+            }
+            if let image, !Task.isCancelled { loaded = (url, image) }
+        }
+    }
+
+    /// A row scrolled back into view has its picture at once, from the ones
+    /// already read.
+    private var shownImage: UIImage? {
+        guard let url else { return nil }
+        if let loaded, loaded.url == url { return loaded.image }
+        return IconThumbnails.kept(url, pixels: pixels)
     }
 
     /// A source app's icon that hasn't loaded, or has none: the custom IPA

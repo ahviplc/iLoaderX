@@ -289,7 +289,9 @@ within seconds. The identity Apple takes is kept for the next sign-ins, until **
 
 1.8.2 makes a new identity with a serial number shaped like a Mac's, as [iloader](https://github.com/nab138/iloader)
 found, and Apple takes the first one (20 of 20, with made-up accounts); the twenty and the hundred stay for the day
-Apple changes that. siboot X does it from 2.11.2 (1.10.2 in iSH).
+Apple changes that. siboot X does it from 2.11.2 (1.10.2 in iSH). Everyone's identities say that same number, so the
+day Apple refuses it, the next ones are made without it: after two refused in a sign-in, or at once when Apple won't
+make one with it (SideInstaller's idea, after 2.7.3).
 
 **Error -20970** is another matter: since 25 December 2026 Apple answers it, for Apple IDs that are right
 too and before the password is checked, to a sign-in that doesn't say which app it comes from. 1.8.0 shows
@@ -804,7 +806,11 @@ Compared with SideInstaller 2.7.2 (`8779c7e`), as its licence asks:
   - **up to 20 anisette identities** on each of two servers, up from six, as Apple now refuses eleven in twelve;
   - **the message for -20970** no longer says the password is wrong, in all ten languages.
 - **Sign-in takes the first identity** (1.8.2): a new anisette identity is made with a serial number shaped like a
-  Mac's, as [iloader](https://github.com/nab138/iloader) found, and Apple no longer answers it with -29004.
+  Mac's, as [iloader](https://github.com/nab138/iloader) found, and Apple no longer answers it with -29004. If Apple
+  came to refuse that number, the next identities are made without it.
+- **Very large sources** (1.8.2): a source with thousands of apps (11,000 in SideInstaller's #280) no longer builds every
+  row and reads every icon at full size when Sources opens, which froze the page until iOS closed the app. From
+  SideInstaller's fix after 2.7.3.
 - **A library whose signature was cut off** by another tool is signed instead of failing the install (1.8.2), as
   [BariStore](https://github.com/barismd/BariStore) 1.7.2 does.
 - **SideInstaller 2.7.2** (1.8.2) merged in the same way:
@@ -850,7 +856,7 @@ Compared with SideInstaller 2.7.2 (`8779c7e`), as its licence asks:
 Not published as a release yet: it's the source on branch `xtools`, and hasn't run on an iPhone.
 
 - **Sign-in Apple takes the first time**: a new anisette identity is made with a serial number shaped like a Mac's, as
-  iloader found, and Apple no longer answers -29004.
+  iloader found, and Apple no longer answers -29004. If Apple came to refuse that number, the next are made without it.
 - **SideStore opens signed in for real**, inside LiveContainer too: it gets a sign-in of its own, as it can't use
   iLoader X's. AltStore's password is asked about before it's handed over, and the old `Account.sideconf` that made
   SideStore ask for a “File Password” at every launch is deleted.
@@ -858,7 +864,8 @@ Not published as a release yet: it's the source on branch `xtools`, and hasn't r
 - **Extensions and App IDs** under Customize: leave out every extension, give each its own App ID, or sign as an App ID the
   team has already. When iOS refuses an app because of its extensions, the install asks what to do and goes on.
 - **LiveContainer2 and LiveContainer3** (Install › Advanced), sharing LiveContainer's apps.
-- **Sources**: Update all, beta builds, screenshots, and a source's apps kept when it can't be reached.
+- **Sources**: Update all, beta builds, screenshots, a source's apps kept when it can't be reached, and sources with
+  thousands of apps, which froze the page.
 - **Quick refresh** renews apps whose IPA is gone, never signs one from another build's IPA, and does iLoader X's own copy
   last.
 - **Developer portal**: profiles, renaming, and which app groups and capabilities an App ID has.

@@ -17,8 +17,8 @@ use tracing::{debug, info, warn};
 
 use crate::SideloadError;
 use crate::anisette::remote_v3::state::AnisetteState;
-use crate::anisette::{AnisetteClientInfo, AnisetteData, AnisetteProvider, SERIAL, SERIAL_HEADER, is_not_provisioned};
-use crate::auth::grandslam::GrandSlam;
+use crate::anisette::{AnisetteClientInfo, AnisetteData, AnisetteProvider, SERIAL_HEADER, SerialNumber, is_not_provisioned, turned_down};
+use crate::auth::grandslam::{GrandSlam, GrandSlamErrorChecker};
 use crate::util::plist::PlistDataExtract;
 use crate::util::storage::{SideloadingStorage, new_storage};
 use futures_util::{SinkExt, StreamExt};
@@ -372,6 +372,7 @@ pub struct RemoteV3AnisetteProvider {
     made: Option<String>,
     /// Which app shows the identities in `storage`.
     made_for: MadeFor,
+    serial: SerialNumber,
 }
 
 impl RemoteV3AnisetteProvider {
@@ -400,6 +401,7 @@ impl RemoteV3AnisetteProvider {
             android_adi: Mutex::new(None),
             full_sign_in: false,
             made: None,
+            serial: SerialNumber::default(),
         })
     }
 
@@ -512,6 +514,7 @@ impl AnisetteProvider for RemoteV3AnisetteProvider {
     fn refuse_identity(&mut self) -> bool {
         self.full_sign_in = true;
         self.state = None;
+        self.serial.identity_refused();
         let Some(key) = self.state_key.take() else {
             return false;
         };
@@ -548,6 +551,7 @@ impl AnisetteProvider for RemoteV3AnisetteProvider {
         let mut slots = Slots::load(self.storage.as_ref());
         let server = server_key(&self.url);
         let mut skip = Vec::new();
+        self.serial.made(false);
         if rejected {
             if let Some(key) = self.state_key.take() {
                 if slots.servers.get(&server) == Some(&key) {
@@ -602,9 +606,23 @@ impl AnisetteProvider for RemoteV3AnisetteProvider {
         let key = slots.new_key(|k| self.load_state(k).is_some());
         info!("Provisioning a new anisette identity ({key}) with this server");
         let mut state = AnisetteState::new();
-        Self::provision_state(&mut state, gs, &self.url, self.made_for)
-            .await
-            .context("Failed to provision")?;
+        let serial = self.serial.next(None);
+        let mut ours = serial.is_some();
+        let mut provisioned =
+            Self::provision_state(&mut state, gs.clone(), &self.url, self.made_for, serial).await;
+        if let Err(e) = &provisioned
+            && ours
+            && turned_down(e)
+        {
+            // Counts once, as it may be a passing error: the next one is made
+            // with the number again.
+            warn!("Apple turned down a new anisette identity with a serial number; making it without: {e}");
+            self.serial.refused();
+            ours = false;
+            state = AnisetteState::new();
+            provisioned = Self::provision_state(&mut state, gs, &self.url, self.made_for, None).await;
+        }
+        provisioned.context("Failed to provision")?;
         // Checked before it's kept, so a server that can't use what it
         // provisioned doesn't leave identities behind.
         self.fetch_headers_for(&state, None)
@@ -614,6 +632,7 @@ impl AnisetteProvider for RemoteV3AnisetteProvider {
         slots.provisioned_as.insert(key.clone(), client);
         slots.refused.remove(&key);
         self.made = Some(key.clone());
+        self.serial.made(ours);
         self.use_state(&mut slots, &server, key, state)
     }
 }
@@ -769,7 +788,7 @@ impl RemoteV3AnisetteProvider {
         }
     }
 
-    async fn provisioning_headers(state: &AnisetteState, made_for: MadeFor) -> Result<HeaderMap, Report> {
+    fn provisioning_headers(state: &AnisetteState, made_for: MadeFor, serial: Option<&str>) -> Result<HeaderMap, Report> {
         let mut headers = HeaderMap::new();
         headers.insert(
             "X-Apple-I-MD-LU",
@@ -791,7 +810,9 @@ impl RemoteV3AnisetteProvider {
             "X-Mme-Device-Id",
             HeaderValue::from_str(&made_for.device_id(state))?,
         );
-        headers.insert(SERIAL_HEADER, HeaderValue::from_static(SERIAL));
+        if let Some(serial) = serial {
+            headers.insert(SERIAL_HEADER, HeaderValue::from_str(serial)?);
+        }
 
         Ok(headers)
     }
@@ -800,6 +821,7 @@ impl RemoteV3AnisetteProvider {
         gs: Arc<GrandSlam>,
         url: &str,
         made_for: MadeFor,
+        serial: Option<&str>,
     ) -> Result<(), Report> {
         let start_provisioning = gs.get_url("midStartProvisioning")?;
         let end_provisioning = gs.get_url("midFinishProvisioning")?;
@@ -861,11 +883,13 @@ impl RemoteV3AnisetteProvider {
                         .plist_request(
                             &start_provisioning,
                             &body,
-                            Some(Self::provisioning_headers(state, made_for).await?),
+                            Some(Self::provisioning_headers(state, made_for, serial)?),
                             false,
                         )
                         .await
-                        .context("Failed to send start provisioning request")?;
+                        .context("Failed to send start provisioning request")?
+                        .check_grandslam_error()
+                        .context("Apple turned down the start provisioning request")?;
 
                     let spim = response
                         .get_str("spim")
@@ -894,11 +918,13 @@ impl RemoteV3AnisetteProvider {
                         .plist_request(
                             &end_provisioning,
                             &body,
-                            Some(Self::provisioning_headers(state, made_for).await?),
+                            Some(Self::provisioning_headers(state, made_for, serial)?),
                             false,
                         )
                         .await
-                        .context("Failed to send end provisioning request")?;
+                        .context("Failed to send end provisioning request")?
+                        .check_grandslam_error()
+                        .context("Apple turned down the end provisioning request")?;
 
                     ws_stream
                         .send(Message::Text(
@@ -977,6 +1003,7 @@ enum AnisetteHeaders {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::anisette::SERIAL;
     use crate::anisette::AnisetteDataGenerator;
     use crate::util::storage::InMemoryStorage;
     use std::io::{Read, Write};
@@ -1169,6 +1196,7 @@ mod tests {
     /// An anisette server whose ADI library takes identities whose `adi_pb`
     /// starts with `family`, and answers others as Apple's libraries do. The
     /// served family can be changed while it runs. Counts header requests.
+    /// Provisions identities of its family (`provision_over`).
     struct FakeServer {
         url: String,
         family: Arc<Mutex<u8>>,
@@ -1188,6 +1216,12 @@ mod tests {
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let mut stream = stream.unwrap();
+                let mut first = [0u8; 64];
+                let n = stream.peek(&mut first).unwrap();
+                if String::from_utf8_lossy(&first[..n]).contains("/v3/provisioning_session") {
+                    provision_over(stream, *family_in.lock().unwrap());
+                    continue;
+                }
                 let (path, body) = read_request(&mut stream);
                 let reply = if path == "/v3/client_info" {
                     serde_json::json!({ "client_info": advertised, "user_agent": AKD_USER_AGENT })
@@ -1232,6 +1266,20 @@ mod tests {
             header_requests,
             identifiers,
         }
+    }
+
+    /// Provisions an identity over a websocket, as the servers do, until the
+    /// client hangs up, which it does when Apple turns a request down.
+    fn provision_over(stream: std::net::TcpStream, family: u8) {
+        let mut socket = tokio_tungstenite::tungstenite::accept(stream).unwrap();
+        let mut say = |message: serde_json::Value| {
+            socket.send(Message::Text(message.to_string().into())).is_ok() && socket.read().is_ok()
+        };
+        let adi_pb = BASE64_STANDARD.encode([family, 1, 2, 3]);
+        let _ = say(serde_json::json!({ "result": "GiveIdentifier" }))
+            && say(serde_json::json!({ "result": "GiveStartProvisioningData" }))
+            && say(serde_json::json!({ "result": "GiveEndProvisioningData", "cpim": "Y3BpbQ==" }))
+            && say(serde_json::json!({ "result": "ProvisioningSuccess", "adi_pb": adi_pb }));
     }
 
     /// Reads one request; returns its path and body.
@@ -1630,5 +1678,142 @@ mod tests {
         });
         let sent = server.identifiers.lock().unwrap().clone();
         assert!(!sent.is_empty() && sent.iter().all(|s| *s == "4d".repeat(16)), "{sent:?}");
+    }
+
+    /// Apple's side of provisioning. Notes the serial number each request says,
+    /// or "-", and answers those that say one with the HTTP status and error
+    /// number in `turned_down`, if any.
+    fn apple(turned_down: Option<(&'static str, i64)>) -> (Arc<GrandSlam>, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut text = String::new();
+                let mut chunk = [0u8; 4096];
+                while !text.contains("</plist>") {
+                    let n = stream.read(&mut chunk).unwrap();
+                    assert!(n > 0, "the request ended early");
+                    text.push_str(&String::from_utf8_lossy(&chunk[..n]));
+                }
+                let serial = text.lines().find_map(|line| {
+                    let (header, value) = line.split_once(": ")?;
+                    header.eq_ignore_ascii_case(SERIAL_HEADER).then(|| value.to_string())
+                });
+                let (http, ec) = turned_down.filter(|_| serial.is_some()).unwrap_or(("200 OK", 0));
+                seen.lock().unwrap().push(serial.unwrap_or("-".into()));
+                let given = if ec == 0 {
+                    "<key>spim</key><string>c3BpbQ==</string>\
+                     <key>ptm</key><string>cHRt</string><key>tk</key><string>dGs=</string>"
+                } else {
+                    ""
+                };
+                let body = format!(
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+                     <key>Response</key><dict><key>Status</key><dict>\
+                     <key>ec</key><integer>{ec}</integer><key>em</key><string>no</string></dict>\
+                     {given}</dict></dict></plist>"
+                );
+                let reply = format!(
+                    "HTTP/1.1 {http}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+        });
+        let client = info(CURRENT_MAC_CLIENT_INFO, CURRENT_MAC_USER_AGENT);
+        (Arc::new(GrandSlam::for_tests(client, &url)), asked)
+    }
+
+    fn provider(server: &FakeServer, storage: &Shared) -> RemoteV3AnisetteProvider {
+        let mut provider =
+            RemoteV3AnisetteProvider::new(&server.url, Box::new(storage.clone()), "0".into()).unwrap();
+        provider.require_current_mac_identity();
+        provider
+    }
+
+    #[test]
+    fn new_identities_are_made_without_a_serial_number_once_apple_refuses_two_with() {
+        let storage = Shared(Arc::new(InMemoryStorage::new()));
+        let mut slots = Slots::default();
+        for key in [LEGACY_STATE_KEY, "anisette_state_2", "anisette_state_3"] {
+            store_identity(&storage, key, b'M');
+            slots.assign("elsewhere", key);
+            slots.provisioned_as.insert(key.to_string(), CURRENT_MAC_CLIENT_INFO.into());
+        }
+        slots.save(&storage).unwrap();
+        let server = serve(b'M', SIERRA_MAC);
+        let offer = |identities: usize| {
+            let (gs, asked) = apple(None);
+            run(async {
+                let mut provider = provider(&server, &storage);
+                for _ in 0..identities {
+                    provider.provision(gs.clone(), false).await.unwrap();
+                    assert!(provider.refuse_identity());
+                }
+            });
+            let asked = asked.lock().unwrap().clone();
+            // Two requests for each identity.
+            asked
+                .chunks(2)
+                .map(|pair| {
+                    assert_eq!(pair[0], pair[1]);
+                    pair[0].clone()
+                })
+                .collect::<Vec<_>>()
+        };
+        // The three stored ones say nothing about the serial number: they're
+        // offered first and don't count.
+        assert_eq!(offer(3 + 4), [SERIAL, SERIAL, "-", "-"]);
+        // The next sign-in starts with it again.
+        assert_eq!(offer(1), [SERIAL]);
+    }
+
+    #[test]
+    fn an_identity_apple_wont_set_up_with_a_serial_number_is_made_without() {
+        // An error number, and what Apple's edge says to clients it blocks.
+        for refusal in [("200 OK", -20101), ("503 Service Unavailable", 0)] {
+            let storage = Shared(Arc::new(InMemoryStorage::new()));
+            let server = serve(b'M', SIERRA_MAC);
+            let (gs, asked) = apple(Some(refusal));
+            run(async {
+                let mut provider = provider(&server, &storage);
+                for _ in 0..3 {
+                    provider.provision(gs.clone(), false).await.unwrap();
+                    provider.get_anisette_data().await.unwrap();
+                    assert!(provider.refuse_identity());
+                }
+            });
+            // It may have been a passing error, so the second is tried with it
+            // again; the third isn't.
+            assert_eq!(*asked.lock().unwrap(), [SERIAL, "-", "-", SERIAL, "-", "-", "-", "-"], "{refusal:?}");
+        }
+    }
+
+    #[test]
+    fn apples_no_is_told_from_too_many_requests_and_from_the_server() {
+        let refused = |http, ec| {
+            let storage = Shared(Arc::new(InMemoryStorage::new()));
+            let (gs, asked) = apple(Some((http, ec)));
+            let mut state = AnisetteState::new();
+            let server = serve(b'M', SIERRA_MAC);
+            let error = run(RemoteV3AnisetteProvider::provision_state(
+                &mut state, gs.clone(), &server.url, MadeFor::Itself, Some("C02ABCDEFGHJ"),
+            ))
+            .unwrap_err();
+            assert_eq!(*asked.lock().unwrap(), ["C02ABCDEFGHJ"]);
+            // Making it goes on without the number only where Apple said no.
+            asked.lock().unwrap().clear();
+            let made = run(async { provider(&server, &storage).provision(gs, false).await });
+            assert_eq!((made.is_ok(), asked.lock().unwrap().len()), if turned_down(&error) { (true, 3) } else { (false, 1) });
+            (turned_down(&error), format!("{error:?}"))
+        };
+        let (no, text) = refused("200 OK", -20101);
+        assert!(no && text.contains("Apple turned down the start provisioning request") && text.contains("-20101"), "{text}");
+        assert!(refused("403 Forbidden", 0).0);
+        assert!(!refused("429 Too Many Requests", 0).0);
+        assert!(!turned_down(&report!("The anisette server answered nothing").into()));
     }
 }

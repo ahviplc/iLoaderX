@@ -151,6 +151,12 @@ struct FailureMessagesTests {
         #expect(message != Engine.credentialErrorMessage(for: wrongPassword))
     }
 
+    @Test("An identity Apple won't make isn't blamed on the account")
+    func refusedWhileProvisioning() {
+        #expect(!Engine.isCredentialError("login failed: \n ● Failed to provision\n │\n ● Apple turned down the start provisioning request\n │\n ● Auth error -20101: no"))
+        #expect(!Engine.isAppleRateLimit("login failed: \n ● Apple turned down the end provisioning request\n │\n ● Auth error -20101: no"))
+    }
+
     @Test("A wrong password keeps its message")
     func wrongPasswordMessage() {
         let message = Engine.credentialErrorMessage(for: wrongPassword)

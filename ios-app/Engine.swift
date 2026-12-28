@@ -2668,6 +2668,9 @@ final class Engine {
     /// Detect a credential failure, which no anisette server can fix.
     static func isCredentialError(_ raw: String) -> Bool {
         let m = raw.lowercased()
+        // Making an anisette identity says nothing about an account (isideload's
+        // `provision_state` and `make_identity`), whatever Apple's number.
+        if m.contains("provisioning request") { return false }
         if credentialErrorCodes.contains(where: m.contains) { return true }
         // Wording fallbacks, covering both "Apple ID" and "Apple Account".
         return m.contains("apple id or password")

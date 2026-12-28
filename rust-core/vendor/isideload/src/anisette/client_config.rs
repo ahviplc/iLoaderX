@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use sha2::{Digest, Sha256};
 use tracing::warn;
 
-use crate::anisette::{AnisetteClientInfo, SERIAL};
+use crate::anisette::AnisetteClientInfo;
 use crate::anisette::remote_v3::{CURRENT_MAC_CLIENT_INFO, CURRENT_MAC_USER_AGENT};
 use crate::util::storage::SideloadingStorage;
 
@@ -78,12 +78,12 @@ impl ClientConfig {
         HEADERS.iter().filter_map(|(key, header)| Some((*header, self.get(key)?.to_string()))).collect()
     }
 
-    /// The serial number said as an identity is provisioned. It has to look
-    /// like a Mac's: 0, what SideStore's files say, is refused like none.
-    pub fn serial(&self) -> &str {
+    /// The serial number set to be said as an identity is provisioned, if any. It
+    /// has to look like a Mac's: 0, what SideStore's files say, is refused like
+    /// none.
+    pub fn serial(&self) -> Option<&str> {
         self.get("customSerialNumber")
             .filter(|s| (10..=12).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()))
-            .unwrap_or(SERIAL)
     }
 
     /// Added to the names of the identity's and the session's files: "" for
@@ -100,6 +100,7 @@ impl ClientConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::anisette::{SERIAL, SerialNumber};
 
     #[test]
     fn left_out_its_iloader_xs_own() {
@@ -118,7 +119,7 @@ mod tests {
     fn an_identity_is_made_with_a_macs_serial_number() {
         for (raw, told) in [("{}", SERIAL), (r#"{"customSerialNumber": "0"}"#, SERIAL),
                             (r#"{"customSerialNumber": "C02ABCDEFGHJ"}"#, "C02ABCDEFGHJ")] {
-            assert_eq!(ClientConfig::parse(raw.as_bytes()).serial(), told);
+            assert_eq!(SerialNumber::default().next(ClientConfig::parse(raw.as_bytes()).serial()), Some(told));
         }
     }
 

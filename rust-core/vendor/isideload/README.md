@@ -1161,6 +1161,16 @@ gets -20970 both times. Tests: `an_identity_is_made_with_a_macs_serial_number`,
 `a_refused_identity_is_replaced_until_apple_takes_one`, and, against Apple,
 `cargo test -- --ignored a_sign_in_against_apple` (under 5 s; it took minutes).
 
+Everyone's identities say that same number, so Apple may come to refuse it (SideInstaller's change after 2.7.3,
+2026-12-28). `SerialNumber` counts, for each sign-in, the identities made with it that Apple refused: after two, the
+next are made without `X-Apple-I-SRL-NO`, for the old odds. One Apple won't make with it at all is made without, at
+once, and counts as one. That's told by the `Status` of the two provisioning answers (`check_grandslam_error`, which
+weren't checked, so a refusal read as "response missing spim") or by an HTTP error other than 429 (`turned_down`). An
+identity from storage says nothing about the number and doesn't count, and a number the user set (`client_config`) is
+always said. Tests: `new_identities_are_made_without_a_serial_number_once_apple_refuses_two_with`,
+`an_identity_apple_wont_set_up_with_a_serial_number_is_made_without`,
+`apples_no_is_told_from_too_many_requests_and_from_the_server`. **Not verified:** against Apple, which takes the number.
+
 ## An identity made for another app (iLoader X)
 
 `src/anisette/remote_v3/mod.rs` (`MadeFor`, `MADE_FOR_KEY`), 2026-12-28. A storage whose `anisette_made_for` says

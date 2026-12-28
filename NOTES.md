@@ -2821,3 +2821,22 @@ Checked on nightly 542's IPA: signed, the library is where the binary looks for 
 built here but runs only on iOS or in the simulator's tests. Installed by siboot X for a-Shell, it had SideStore inside
 LiveContainer open signed in on an iPhone (28 December 2026). iLoader X's own Swift side, SideStore alone and AltStore
 are **not yet run**.
+
+## iLoader X: very large sources, and no serial number when Apple refuses it (2026-12-28)
+
+Both from SideInstaller's `main` after 2.7.3 (`e898c87`), for siboot X too.
+
+- **Sources with thousands of apps** (#280: about 11,000, the page hung and iOS killed the app). `section` was a `VStack`,
+  so every row was built and every icon fetched and decoded whole. It's a `LazyVStack` with one view for each row
+  (`if index > 0 { Divider() }` beside the link made the number of views depend on the row, and a lazy stack then builds
+  them all to count them), icons come from `IconThumbnails`, decoded at the size they're drawn off the main thread, and
+  the sorted list is kept until a source changes. Ours besides: `copies(in:)` is a table of what's installed, in place
+  of a search through it for each app, and the kept JSON is read off the main thread.
+- **`SerialNumber`** in isideload, the README there says how. A refusal while an identity is made is no longer read as a
+  missing field, and `isCredentialError` doesn't take it for a wrong password.
+
+Not copied: SideInstaller says the number at sign-in too, and keeps it with the identity. Ours says it when the identity
+is made and nowhere else, which Apple took each time.
+
+Not yet run on an iPhone, and the Swift side not compiled here: it was read through, and parsed. The Rust side is
+tested on a made-up Apple and a made-up server; Apple refusing the number hasn't happened yet.

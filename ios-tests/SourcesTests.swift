@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import iLoaderX
 
 /// Reading AltStore-format sources, and what the Sources page makes of them.
@@ -74,15 +75,15 @@ struct SourcesTests {
           "versions": [{"version": "0.6.2", "downloadURL": "https://example.com/0.6.2.ipa"},
                        {"version": "0.5.10", "downloadURL": "https://example.com/0.5.10.ipa"}]}]}
         """).apps.first)
-        func installed(_ bundleID: String, _ version: String) throws -> SideloadedAppStatus {
+        func installed(_ bundleID: String, _ version: String) throws -> SideloadedApp {
             let plist: [String: Any] = ["ProfileValidated": true, "CFBundleIdentifier": bundleID,
                                         "CFBundleShortVersionString": version]
-            return SideloadedAppStatus(app: try #require(SideloadedApp(plist: plist)), profiles: [])
+            return try #require(SideloadedApp(plist: plist))
         }
-        #expect(SourcesManager.installedApp(of: app, in: [
-            try installed("com.SideStore.SideStore.X53M69UJ7U", "0.6.4")])?.version == "0.6.4")
-        #expect(SourcesManager.installedApp(of: app, in: [
-            try installed("com.SideStore.SideStore.Widget", "0.6.4")]) == nil)
+        #expect(SourcesManager.copies(in: [
+            try installed("com.SideStore.SideStore.X53M69UJ7U", "0.6.4")])[app.bundleIdentifier]?.version == "0.6.4")
+        #expect(SourcesManager.copies(in: [
+            try installed("com.SideStore.SideStore.Widget", "0.6.4")])[app.bundleIdentifier] == nil)
 
         func listing(_ version: String?) -> SourceListing {
             SourceListing(app: app, sourceURL: sourceURL, sourceName: "SideStore", installedVersion: version)
@@ -408,5 +409,36 @@ struct SourcesTests {
         #expect(!FileManager.default.fileExists(atPath: old.path))
         #expect(IPALibrary.customImports(in: imports).map(\.url.lastPathComponent)
                 == [picked.lastPathComponent, kept.ipa.lastPathComponent])
+    }
+
+    @Test("The copy on this iPhone is found by the bundle ID a source has the app under")
+    func copiesByOriginalID() throws {
+        let ids = ["com.example.a.ABCDE12345", "com.example.a", "com.example.b", "com.example.c.short",
+                   "com.example.d.abcde12345", "ABCDE12345", "com.example.e.ABCDE12345.ABCDE12345"]
+        let copies = SourcesManager.copies(in: try ids.map { id in
+            try #require(SideloadedApp(plist: ["ProfileValidated": true, "CFBundleIdentifier": id]))
+        })
+        for original in ids + ["com.example", "com.example.c", "com.example.d", "com.example.e",
+                               "com.example.e.ABCDE12345", "com.other", ""] {
+            let first = ids.first { ProfileMatcher.installed($0, isBuiltFrom: original, teamID: nil) }
+            #expect(copies[original]?.bundleID == first, "\(original)")
+        }
+        #expect(copies["com.example.a"]?.bundleID == "com.example.a.ABCDE12345")
+    }
+
+    @Test("An icon is decoded at the size it is drawn, whatever its own")
+    func iconThumbnail() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let large = UIGraphicsImageRenderer(size: CGSize(width: 1024, height: 512), format: format).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1024, height: 512))
+        }
+        let png = try #require(large.pngData())
+        let small = try #require(IconThumbnails.thumbnail(of: png, pixels: 96)?.cgImage)
+        #expect(small.width == 96)
+        #expect(small.height == 48)
+        #expect(IconThumbnails.thumbnail(of: Data("not a picture".utf8), pixels: 96) == nil)
+        #expect(IconThumbnails.thumbnail(of: png, pixels: 0) == nil)
     }
 }

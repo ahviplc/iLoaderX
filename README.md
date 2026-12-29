@@ -55,11 +55,12 @@ further:
 - **App IDs and extensions**: leave an app's extensions out, give each its own App ID, or sign an app as an App ID the
   team has already; LiveContainer2 and LiveContainer3 that share LiveContainer's apps.
 - **Sources › Update all**: every update downloaded, checked and installed over its app.
-- **SideStore opens already signed in** when iLoader X installs it, with a token instead of the password.
+- **SideStore opens already signed in** when iLoader X installs it, inside LiveContainer too, with a sign-in of its own
+  and a token instead of the password.
 - **Sign with your own certificate**: a `.p12` and its provisioning profile, or the `.zip` they came in, in
   place of the Apple ID, as many as you like.
 - **JIT as StikDebug does it**, LiveContainer's relaunches and multitask windows included, and from Shortcuts:
-  **Enable JIT** opens an app with JIT on.
+  **Enable JIT** opens an app with JIT on, an app inside LiveContainer too.
 - **Appearance**: Black background for OLED screens, three app icons of its own (Liquid Glass, iOS 6 and
   siboot X), and siboot X's look for its tiles.
 - **Every string translated** in all languages.
@@ -858,32 +859,6 @@ Compared with SideInstaller 2.7.2 (`8779c7e`), as its licence asks:
   names) are unchanged, so upstream changes merge cleanly.
 
 ## Releases
-
-### iLoader X 1.8.2 (2026-12-28)
-
-**JIT inside LiveContainer, App IDs and extensions, Update all** (with SideInstaller 2.7.2)
-
-Not published as a release yet: it's the source on branch `xtools`, and hasn't run on an iPhone.
-
-- **Sign-in Apple takes the first time**: a new anisette identity is made with a serial number shaped like a Mac's, as
-  iloader found, and Apple no longer answers -29004. If Apple came to refuse that number, the next are made without it.
-- **SideStore can sign in by itself too**: it's set to say a serial number shaped like a Mac's, without which Apple answers
-  its new identities with -29004, and keeps that and its client info through the clean-up of its first launch.
-- **SideStore opens signed in for real**, inside LiveContainer too: it gets a sign-in of its own, as it can't use
-  iLoader X's. AltStore's password is asked about before it's handed over, and the old `Account.sideconf` that made
-  SideStore ask for a “File Password” at every launch is deleted.
-- **JIT inside LiveContainer** (Tools › JIT, and Shortcuts), and **Auto** picks the mode from the app's own code.
-- **Extensions and App IDs** under Customize: leave out every extension, give each its own App ID, or sign as an App ID the
-  team has already. When iOS refuses an app because of its extensions, the install asks what to do and goes on.
-- **LiveContainer2 and LiveContainer3** (Install › Advanced), sharing LiveContainer's apps.
-- **Sources**: Update all, beta builds, screenshots, a source's apps kept when it can't be reached, and sources with
-  thousands of apps, which froze the page.
-- **Quick refresh** renews apps whose IPA is gone, never signs one from another build's IPA, and does iLoader X's own copy
-  last.
-- **Developer portal**: profiles, renaming, and which app groups and capabilities an App ID has.
-- **Signing**: a library whose signature was cut off by another tool, and a 64-bit universal one (`fat64`), are signed.
-- An install waits for the 2FA code on iOS 26 and later, Location reads more CSV files, and an app opens again after
-  Customize takes two libraries out of it.
 
 <!-- release:latest:start -->
 ### Latest: iLoader X 1.8.1 (2026-12-26)

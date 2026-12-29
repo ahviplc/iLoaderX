@@ -47,6 +47,11 @@ struct StoreSignInTests {
         let old = try bundle("Old.app", id: "com.SideStore.SideStore.TEAM123456", binary: "…appleIDPassword…")
         #expect(StoreSignIn.store(inAppAt: old)?.takesToken == false)
 
+        // Its first launch resets the settings it's installed with.
+        #expect(StoreSignIn.store(inAppAt: side)?.resetsSettings == false)
+        let nightly = try bundle("New.app", id: "com.SideStore.SideStore", binary: "appleIDXcodeToken….maintenance_counter")
+        #expect(StoreSignIn.store(inAppAt: nightly)?.resetsSettings == true)
+
         let alt = try bundle("Alt.app", id: "com.rileytestut.AltStore", binary: "appleIDXcodeToken")
         #expect(StoreSignIn.store(inAppAt: alt)?.kind == .altStore)
         #expect(StoreSignIn.store(inAppAt: alt)?.takesToken == false)
@@ -279,6 +284,33 @@ struct StoreSignInTests {
             try await Task.sleep(for: .milliseconds(100))
         }
         #expect(token == Data("token".utf8))
+    }
+
+    @Test("A store that asks for the Apple ID keeps the settings it was given, and nothing else is touched")
+    func keepsSettings() async throws {
+        let keychain = Keychain(), defaults = try defaults()
+        let given = ["customAnisetteClientInfo": SideStoreAnisetteHandoff.clientInfo,
+                     "customAnisetteUserAgent": SideStoreAnisetteHandoff.userAgent,
+                     "customAnisetteSerialNumber": SideStoreAnisetteHandoff.serialNumber]
+        given.forEach { defaults.set($1, forKey: $0) }
+        let note = folder.appendingPathComponent("settings.plist")
+        try PropertyListSerialization.data(fromPropertyList: StoreSignIn.settingsNote(), format: .binary, options: 0)
+            .write(to: note)
+        #expect(deliver(note, keychain, defaults))
+        #expect(keychain.items.isEmpty)
+        // It signs itself out as ever, and does all its clean-up.
+        #expect(defaults.object(forKey: "firstLaunch") == nil)
+        #expect(defaults.object(forKey: "SideStore.maintenanceCounter") == nil)
+        given.keys.forEach { defaults.removeObject(forKey: $0) }
+        for _ in 0..<50 where defaults.string(forKey: "customAnisetteSerialNumber") == nil {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        for (key, value) in given { #expect(defaults.string(forKey: key) == value) }
+
+        let old = StoreSignIn.settingsNote(now: Date(timeIntervalSinceNow: -400 * 86_400))
+        try PropertyListSerialization.data(fromPropertyList: old, format: .binary, options: 0).write(to: note)
+        #expect(!deliver(note, keychain, defaults))
+        #expect(!FileManager.default.fileExists(atPath: note.path))
     }
 
     @Test("What the store has done already isn't done again, and the token's client info stays")

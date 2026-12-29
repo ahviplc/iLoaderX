@@ -24,6 +24,11 @@
 // sign-in was made with. What can be is passed over, and for half a minute a
 // sign-in that goes all the same is put back.
 //
+// A store that isn't given a sign-in has that same clean-up at its first
+// launch, which would leave it with a client info and no serial number that
+// Apple refuses. Its note says `keeps` and holds no account: the library only
+// puts back those settings, and the store asks for the Apple ID as ever.
+//
 // The note is a property list:
 //
 //   format    1
@@ -31,6 +36,7 @@
 //   services  [String]            the Keychain services the store may use
 //   keychain  {name: String|Data} only the names in `allowedItems`
 //   defaults  {name: Bool|Int}    only the names in `allowedDefaults`
+//   keeps     true for a note with no more than `format` and `until`
 //   account   {identifier, appleID, firstName, lastName}
 //   team      {identifier, name, type}   type as the stores number it:
 //                                        1 free, 2 individual, 3 organization
@@ -88,15 +94,17 @@ static void passOverSignOuts(NSUserDefaults *defaults, NSArray *services) {
     }
 }
 
-/// Puts back the client info the token goes with if the store drops it while it
-/// starts, as pass 6 does; the default it falls back to is one Apple refuses.
-static void keepClientInfo(NSUserDefaults *defaults) {
+/// Puts back the client info and the serial number set as the store was
+/// installed, if it drops them while it starts, as pass 6 does; the defaults it
+/// falls back to are ones Apple refuses. `then` is called once it has started.
+static void keepAnisetteSettings(NSUserDefaults *defaults, void (^then)(void)) {
     NSMutableDictionary *kept = [NSMutableDictionary dictionary];
-    for (NSString *name in @[ @"customAnisetteClientInfo", @"customAnisetteUserAgent" ]) {
+    for (NSString *name in @[ @"customAnisetteClientInfo", @"customAnisetteUserAgent",
+                              @"customAnisetteSerialNumber" ]) {
         id value = [defaults objectForKey:name];
         if ([value isKindOfClass:NSString.class]) kept[name] = value;
     }
-    if (kept.count == 0) return;
+    if (kept.count == 0) return then();
     void (^putBack)(void) = ^{
         for (NSString *name in kept) {
             if (![defaults objectForKey:name]) [defaults setObject:kept[name] forKey:name];
@@ -109,6 +117,7 @@ static void keepClientInfo(NSUserDefaults *defaults) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         [NSNotificationCenter.defaultCenter removeObserver:observer];
         putBack();
+        then();
     });
 }
 
@@ -252,7 +261,13 @@ BOOL SICDeliver(NSString *path, NSUserDefaults *defaults, SICKeychainRead read, 
     NSDate *until = typed(note, @"until", NSDate.class);
     NSDictionary *account = typed(note, @"account", NSDictionary.class);
     NSDictionary *team = typed(note, @"team", NSDictionary.class);
-    if (![typed(note, @"format", NSNumber.class) isEqual:@1] || !until || until.timeIntervalSinceNow < 0
+    BOOL known = [typed(note, @"format", NSNumber.class) isEqual:@1] && until && until.timeIntervalSinceNow >= 0;
+    if (known && [typed(note, @"keeps", NSNumber.class) isEqual:@YES]) {
+        // Until then it stays: a store closed before its clean-up has it at the next launch.
+        keepAnisetteSettings(defaults, ^{ removeNote(path); });
+        return YES;
+    }
+    if (!known
         || text(account, @"appleID").length == 0 || text(account, @"identifier").length == 0
         || text(team, @"identifier").length == 0) {
         NSLog(@"[SignInCourier] The note is out of date or not one this knows; thrown away.");
@@ -300,7 +315,7 @@ BOOL SICDeliver(NSString *path, NSUserDefaults *defaults, SICKeychainRead read, 
     }
 
     passOverSignOuts(defaults, typed(note, @"services", NSArray.class));
-    keepClientInfo(defaults);
+    keepAnisetteSettings(defaults, ^{});
     NSDictionary *settings = typed(note, @"defaults", NSDictionary.class);
     for (NSString *name in allowedDefaults()) {
         NSNumber *value = typed(settings, name, NSNumber.class);

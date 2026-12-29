@@ -1167,7 +1167,9 @@ next are made without `X-Apple-I-SRL-NO`, for the old odds. One Apple won't make
 once, and counts as one. That's told by the `Status` of the two provisioning answers (`check_grandslam_error`, which
 weren't checked, so a refusal read as "response missing spim") or by an HTTP error other than 429 (`turned_down`). An
 identity from storage says nothing about the number and doesn't count, and a number the user set (`client_config`) is
-always said. Tests: `new_identities_are_made_without_a_serial_number_once_apple_refuses_two_with`,
+always said. `AnisetteState.serial_number` keeps what an identity was made with (empty for none, absent for one from
+before), for the app that takes it over. Tests: `an_identity_keeps_the_serial_number_it_was_made_with`,
+`new_identities_are_made_without_a_serial_number_once_apple_refuses_two_with`,
 `an_identity_apple_wont_set_up_with_a_serial_number_is_made_without`,
 `apples_no_is_told_from_too_many_requests_and_from_the_server`. **Not verified:** against Apple, which takes the number.
 

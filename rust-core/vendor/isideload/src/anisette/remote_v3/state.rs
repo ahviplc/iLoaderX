@@ -48,6 +48,11 @@ pub struct AnisetteState {
         deserialize_with = "bin_deserialize_opt"
     )]
     pub adi_pb: Option<Vec<u8>>,
+    /// The serial number it was provisioned with, empty for none; `None` for an
+    /// identity from before this was kept. An app that takes the identity over
+    /// is told it (`store_login.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial_number: Option<String>,
 }
 
 impl Default for AnisetteState {
@@ -55,6 +60,7 @@ impl Default for AnisetteState {
         AnisetteState {
             keychain_identifier: rand::random::<[u8; 16]>(),
             adi_pb: None,
+            serial_number: None,
         }
     }
 }

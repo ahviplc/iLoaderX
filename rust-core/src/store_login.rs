@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use base64::{prelude::BASE64_STANDARD, Engine as _};
 use isideload::{
-    anisette::remote_v3::{MadeFor, MADE_FOR_KEY},
+    anisette::{remote_v3::{MadeFor, MADE_FOR_KEY}, SERIAL},
     util::{fs_storage::FsStorage, storage::SideloadingStorage},
 };
 use serde::Serialize;
@@ -90,6 +90,9 @@ struct StoreAccount {
     /// base64 of the identity's 16 bytes, and of its `adi.pb`.
     anisette_identifier: String,
     anisette_adi_pb: String,
+    /// The serial number that identity was made with, empty for none:
+    /// SideStore says one at each sign-in.
+    anisette_serial: String,
 }
 
 /// Why there's no sign-in to hand over, by `si_store_account`'s code.
@@ -182,6 +185,8 @@ pub unsafe fn store_account(
             token_expires: apple_session::stated_expiry(token.expiry).unwrap_or(0),
             anisette_identifier: BASE64_STANDARD.encode(state.keychain_identifier),
             anisette_adi_pb: BASE64_STANDARD.encode(adi_pb),
+            // The first ones made for a store didn't keep it: all had this one.
+            anisette_serial: state.serial_number.unwrap_or_else(|| SERIAL.into()),
         })
         .map_err(|e| Refusal::Failed(format!("serialize the store's account: {e}")))
     }));

@@ -847,6 +847,12 @@ enum SideStoreAnisetteHandoff {
     /// `defaultUserAgent`.
     static let clientInfo = "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
     static let userAgent = "AuthKit/1 (Macintosh; OS X 26.6) (com.apple.akd/1.0)"
+    /// The serial number an anisette identity has to be made with (isideload's
+    /// `SERIAL`). SideStore says "0" unless one is saved, and since December
+    /// 2026 Apple refuses nearly every identity made that way (-29004); its
+    /// users get past that by saving this one (SideStore #1862).
+    static let serialNumber = "C02000000000"
+    static let serialNumberKey = "customAnisetteSerialNumber"
 
     /// Sets SideStore's settings (`prefs`, its preferences plist) to sign in
     /// that way, and returns what changed, for the log. A macOS-ADI server
@@ -859,7 +865,11 @@ enum SideStoreAnisetteHandoff {
     /// `made`: the server of the sign-in it's handed (`StoreSignIn.Own`). Its
     /// token works with that identity alone, made there and as `clientInfo`'s
     /// Mac, so both are set whatever was picked before.
-    static func applySettings(to prefs: inout [String: Any], madeWith made: String? = nil) -> [String] {
+    ///
+    /// `serial`: the serial number of the identity it's handed, "" for one made
+    /// without or that doesn't say; nil when it's handed none (`serialToSave`).
+    static func applySettings(to prefs: inout [String: Any], madeWith made: String? = nil,
+                              serial: String? = nil) -> [String] {
         var changes: [String] = []
         if prefs["useOnDeviceAnisette"] as? Bool != false {
             prefs["useOnDeviceAnisette"] = false
@@ -888,7 +898,39 @@ enum SideStoreAnisetteHandoff {
             prefs["customAnisetteUserAgent"] = userAgent
             changes.append("client info macOS 26.6, spelled “Mac OS X”")
         }
+        let savedSerial = prefs[serialNumberKey] as? String ?? ""
+        if let serial = serialToSave(in: prefs, handed: serial), serial != savedSerial,
+           savedSerial.isEmpty || made != nil {
+            prefs[serialNumberKey] = serial
+            changes.append("serial number \(serial)")
+        }
         return changes
+    }
+
+    /// The serial number for SideStore to say, nil to leave that as it is: the
+    /// one the identity it's `handed` was made with. Handed none, it makes its
+    /// own, which needs `serialNumber`. One opened before (`firstLaunch`) may be
+    /// signed in already with an identity made without, so it's left alone; a
+    /// new one signs out as it first starts.
+    private static func serialToSave(in prefs: [String: Any], handed: String?) -> String? {
+        guard let handed else { return prefs["firstLaunch"] == nil ? serialNumber : nil }
+        return handed.isEmpty ? nil : handed
+    }
+
+    /// The serial number of the identity in `accountConfig`, an
+    /// `Account.sideconf`; "" when it doesn't say, nil without a file.
+    static func serial(inAccountConfig accountConfig: String?) -> String? {
+        guard let accountConfig else { return nil }
+        let fields = (try? JSONSerialization.jsonObject(with: Data(accountConfig.utf8))) as? [String: Any]
+        return fields?["anisetteSerialNumber"] as? String ?? ""
+    }
+
+    /// For the log: what gets a sign-in through that fails after all. -22410
+    /// comes after a change of client info, and -29004 with an identity Apple
+    /// has refused, until it's made again; unticking would put back the
+    /// defaults, which Apple refuses.
+    static func ifSignInFails(_ appName: String) -> String {
+        "If \(appName)'s own sign-in still fails (-22410, -29004, -45061), open its Settings › User Customizations: save \(serialNumber) as the serial number under Client Configuration if there's none, use Reset adi.pb with “Keep header customizations” ticked, then sign in again."
     }
 
     /// Whether client info SideStore has saved signs in as it is: a Mac

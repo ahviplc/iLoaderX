@@ -944,6 +944,7 @@ impl RemoteV3AnisetteProvider {
                 }
                 ProvisioningMessage::ProvisioningSuccess { adi_pb } => {
                     state.adi_pb = Some(BASE64_STANDARD.decode(adi_pb)?);
+                    state.serial_number = Some(serial.unwrap_or_default().to_string());
                     ws_stream.close(None).await?;
                     info!("Provisioning successful");
                     break;
@@ -1328,6 +1329,7 @@ mod tests {
         let state = AnisetteState {
             keychain_identifier: [family; 16],
             adi_pb: Some(vec![family, 1, 2, 3]),
+            serial_number: None,
         };
         let mut writer = std::io::BufWriter::new(Vec::new());
         plist::to_writer_xml(&mut writer, &state).unwrap();
@@ -1632,7 +1634,7 @@ mod tests {
     /// so SideStore's digits are another machine than the bytes themselves.
     #[test]
     fn an_identity_made_for_sidestore_is_shown_as_sidestore_shows_it() {
-        let state = AnisetteState { keychain_identifier: [0xa7; 16], adi_pb: Some(vec![1]) };
+        let state = AnisetteState { keychain_identifier: [0xa7; 16], adi_pb: Some(vec![1]), serial_number: None };
         let machine = |sent: String| BASE64_STANDARD.decode(sent).unwrap()[..16].to_vec();
         assert_eq!(machine(MadeFor::Itself.identifier(&state)), [0xa7; 16]);
         assert_eq!(MadeFor::SideStore.identifier(&state), "a7".repeat(16));
@@ -1772,6 +1774,27 @@ mod tests {
     }
 
     #[test]
+    fn an_identity_keeps_the_serial_number_it_was_made_with() {
+        let storage = Shared(Arc::new(InMemoryStorage::new()));
+        let server = serve(b'M', SIERRA_MAC);
+        let (gs, _) = apple(None);
+        run(async { provider(&server, &storage).provision(gs, false).await }).unwrap();
+        assert_eq!(kept_serials(&storage), [Some(SERIAL.to_string())]);
+        // One from before this was kept is read as ever, and says nothing.
+        store_identity(&storage, LEGACY_STATE_KEY, b'M');
+        assert_eq!(kept_serials(&storage)[0], None);
+    }
+
+    /// `serial_number` of the identities in `storage`, by their number.
+    fn kept_serials(storage: &Shared) -> Vec<Option<String>> {
+        std::iter::once(LEGACY_STATE_KEY.to_string())
+            .chain((2..60).map(|n| format!("anisette_state_{n}")))
+            .filter_map(|key| storage.retrieve_data(&key).unwrap().filter(|raw| !raw.is_empty()))
+            .map(|raw| plist::from_bytes::<AnisetteState>(&raw).unwrap().serial_number)
+            .collect()
+    }
+
+    #[test]
     fn an_identity_apple_wont_set_up_with_a_serial_number_is_made_without() {
         // An error number, and what Apple's edge says to clients it blocks.
         for refusal in [("200 OK", -20101), ("503 Service Unavailable", 0)] {
@@ -1783,6 +1806,7 @@ mod tests {
                 for _ in 0..3 {
                     provider.provision(gs.clone(), false).await.unwrap();
                     provider.get_anisette_data().await.unwrap();
+                    assert_eq!(kept_serials(&storage).last().unwrap().as_deref(), Some(""));
                     assert!(provider.refuse_identity());
                 }
             });

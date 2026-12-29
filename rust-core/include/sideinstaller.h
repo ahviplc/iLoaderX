@@ -523,8 +523,9 @@ int32_t si_store_signin(SignSession *session,
 // `anisette_url`, which has to run Apple's macOS library for SideStore, with
 // the 2FA callback as for si_apple_signin; si_signin_stop ends it. BLOCKS. On
 // success *out_json is {server, adsid, token, token_expires,
-// anisette_identifier, anisette_adi_pb}, the last two in base64: secrets, but
-// no password. Returns 0; 3 when no password was given and none is kept; 4 when
+// anisette_identifier, anisette_adi_pb, anisette_serial}: the identity's two in
+// base64, and the serial number it was made with, "" for none. Secrets, but no
+// password. Returns 0; 3 when no password was given and none is kept; 4 when
 // the kept one has ended or is about to; non-zero otherwise (*out_error set).
 // Free strings with si_string_free.
 int32_t si_store_account(const char *store,
@@ -539,6 +540,8 @@ int32_t si_store_account(const char *store,
 
 // Build the Account.sideconf payload SideStore imports on launch (Apple ID,
 // signing certificate as an encrypted p12, and the anisette identity). BLOCKS.
+// Its anisetteSerialNumber, "" when there's none, isn't for SideStore's importer:
+// it's the serial number to set in SideStore's preferences.
 // On success *out_json is that JSON, to be written into SideStore's Documents.
 // The Apple ID password is deliberately omitted. Never mints a certificate (so
 // it can never revoke one): fails if this Apple ID has no SideInstaller

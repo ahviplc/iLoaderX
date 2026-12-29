@@ -2835,6 +2835,17 @@ Both from SideInstaller's `main` after 2.7.3 (`e898c87`), for siboot X too.
 - **`SerialNumber`** in isideload, the README there says how. A refusal while an identity is made is no longer read as a
   missing field, and `isCredentialError` doesn't take it for a wrong password.
 
+- **The number in SideStore** (SideInstaller's `serialToSave`). `AnisetteConfigManager` reads `customAnisetteSerialNumber`
+  at each use and says "0" without it. `SideStoreAnisetteHandoff.applySettings(serial:)` saves the number of the
+  identity handed over, which isideload now keeps with the identity (`AnisetteState.serial_number`), or
+  `C02000000000` when none is and `firstLaunch` is unset. In the defaults alone it wouldn't last: `MaintenanceManager`
+  runs its passes on a new install too, and pass 6 (`resetToDefaults`) removes every `customAnisette…`, the client info
+  with it. Its counter can't be preset (a file in the app group, and the other passes are needed). So a SideStore with
+  `.maintenance_counter` in its binary (`Store.resetsSettings`) carries SignInCourier even when it asks for the Apple
+  ID, with a note of `format`, `until` and `keeps` only; the library puts the three values back for 20 seconds, then
+  deletes the note. Carrying the library and opening signed in are two things since: `signedAppCarriesLibrary` against
+  `storeChoice`. Off with “Open them signed in”; not added at a refresh, as before.
+
 Not copied: SideInstaller says the number at sign-in too, and keeps it with the identity. Ours says it when the identity
 is made and nowhere else, which Apple took each time.
 

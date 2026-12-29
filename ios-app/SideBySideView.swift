@@ -1560,7 +1560,13 @@ final class SideBySideManager: ObservableObject {
         let customized = try customizations.flatMap { store in
             try IPACustomizer.prepare(ipa: ipa, store: store) { self.engine.log("Side by Side: \($0)") }
         }
-        let ipa = customized?.app ?? ipa
+        // A SideStore keeps the settings it's given through its first launch, as
+        // on the Install tab. Its user signs in there.
+        let unpacked = StoreSignIn.unpack(ipa: customized?.app ?? ipa) { self.engine.log("Side by Side: \($0)") }
+        if let store = unpacked.store, store.resetsSettings {
+            StoreSignIn.addLibrary(to: store, signedIn: false) { self.engine.log("Side by Side: \($0)") }
+        }
+        let ipa = unpacked.app
         engine.log("Signing \(ipa) for \(udid.isEmpty ? "their iPhone" : udid) …")
         var signed: UnsafeMutablePointer<CChar>?
         var error: UnsafeMutablePointer<CChar>?
@@ -1704,6 +1710,9 @@ final class SideBySideManager: ObservableObject {
         let appName = app.homeScreenName
         // Built on the sign queue, where every isideload call runs.
         let certificate = await certificateHandOff(for: app, appleID: appleID)
+        let note = signedAppPath.flatMap {
+            StoreSignIn.isCarried(byAppAt: $0) ? StoreSignIn.store(inAppAt: URL(fileURLWithPath: $0))?.notePath : nil
+        }
         try await onDeviceQueue {
             try self.reconnectIfNeeded(ip: ip, record: record)
             let pairing = try Self.pairingFileToHandOver(at: record, udid: udid)
@@ -1713,7 +1722,9 @@ final class SideBySideManager: ObservableObject {
                                                         remoteRelativePath: rel, data: pairing)
             self.engine.log("Pairing file written into \(appName) on their iPhone and read back VERIFIED (\(written) bytes).")
             self.handOffSplitPairing(pairing, bundleID: bundleID, appName: appName, home: home, udid: udid)
-            self.handOffAnisette(bundleID: bundleID, appName: appName, home: home)
+            self.handOffAnisette(bundleID: bundleID, appName: appName, home: home,
+                                 serial: SideStoreAnisetteHandoff.serial(inAccountConfig: certificate))
+            if let note { self.handOffSettingsNote(at: note, bundleID: bundleID, appName: appName) }
             if let certificate {
                 self.handOffCertificate(certificate, bundleID: bundleID, appName: appName, home: home)
             } else {
@@ -1869,20 +1880,31 @@ final class SideBySideManager: ObservableObject {
     /// Sets SideStore up to sign in the way its users got past Apple's -80046
     /// and HTTP 503s, as `Engine.handOffSideStoreAnisette` does. Runs on
     /// `deviceQueue`; failures only log.
-    private func handOffAnisette(bundleID: String, appName: String, home: SideStoreHome) {
+    private func handOffAnisette(bundleID: String, appName: String, home: SideStoreHome, serial: String?) {
         let prefsPath = home.preferencesPath(hostBundleID: bundleID)
         do {
             var changes: [String] = []
             try connection.updatePlist(inBundleID: bundleID, containerPath: prefsPath) { prefs in
-                changes = SideStoreAnisetteHandoff.applySettings(to: &prefs)
+                changes = SideStoreAnisetteHandoff.applySettings(to: &prefs, serial: serial)
             }
             guard !changes.isEmpty else { return }
-            engine.log("Set \(appName)'s anisette the way SideStore's users get past Apple's -80046 and HTTP 503s: \(changes.joined(separator: ", ")) (/\(prefsPath)).")
-            // -22410 after a change of client info, until the identity is made
-            // again; unticking would put back the default, which gets 503s.
-            engine.log("If \(appName)'s own sign-in still fails (-22410, -45061), use its Settings › User Customizations › Reset adi.pb, with “Keep header customizations” ticked, then sign in again.")
+            engine.log("Set \(appName)'s anisette the way SideStore's users get past Apple's -80046, -29004 and HTTP 503s: \(changes.joined(separator: ", ")) (/\(prefsPath)).")
+            engine.log(SideStoreAnisetteHandoff.ifSignInFails(appName))
         } catch {
-            engine.log("⚠️ Couldn't set \(appName)'s anisette settings (\(short(error))). If its sign-in fails with -80046 or HTTP 503, turn off On-device Anisette and Auto Rotation in its settings, pick “SideStore (New)”, and set its client info to say “Mac OS X” where it says “macOS”.")
+            engine.log("⚠️ Couldn't set \(appName)'s anisette settings (\(short(error))). If its sign-in fails with -80046 or HTTP 503, turn off On-device Anisette and Auto Rotation in its settings, pick “SideStore (New)”, and set its client info to say “Mac OS X” where it says “macOS”. If it fails with -29004, save \(SideStoreAnisetteHandoff.serialNumber) as its serial number and reset adi.pb.")
+        }
+    }
+
+    /// Has SideStore keep those settings through its first launch, as
+    /// `Engine.handOffSettingsNote` does. Runs on `deviceQueue`; failures only log.
+    private func handOffSettingsNote(at path: String, bundleID: String, appName: String) {
+        do {
+            _ = try connection.updatePlist(inBundleID: bundleID, containerPath: path) {
+                $0 = StoreSignIn.settingsNote()
+            }
+            engine.log("\(appName) keeps these settings through its first launch, which would reset them (/\(path)).")
+        } catch {
+            engine.log("⚠️ Couldn't have \(appName) keep its anisette settings (\(short(error))): its first launch may reset them.")
         }
     }
 

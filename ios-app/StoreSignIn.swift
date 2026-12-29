@@ -17,6 +17,11 @@ import SideInstallerFFI
 /// X's anisette identity, which SideStore can't show Apple. AltStore, and
 /// SideStore builds from before it kept tokens, sign in with the password only:
 /// they get it once the user says so, and otherwise ask for it as ever.
+///
+/// A SideStore that asks for the Apple ID itself may still carry the library.
+/// SideStore 0.7.0 cleans up at its first launch, and with it goes what
+/// `SideStoreAnisetteHandoff` has just set for its sign-in. The note then holds
+/// no account, only that those settings are to be put back (`settingsNote`).
 enum StoreSignIn {
 
     /// Settings: SideStore opens signed in. On unless turned off.
@@ -43,6 +48,9 @@ enum StoreSignIn {
     /// In every SideStore build that signs in with a token: the Keychain name
     /// it keeps it under.
     private static let tokenMarker = Data("appleIDXcodeToken".utf8)
+    /// In every SideStore build that resets its anisette settings at its first
+    /// launch: the file that says it has (its `MaintenanceManager`).
+    private static let cleanUpMarker = Data(".maintenance_counter".utf8)
     /// How long a store that isn't opened keeps its note. The library throws
     /// away an older one unread.
     static let noteLifetime: TimeInterval = 7 * 86_400
@@ -55,6 +63,8 @@ enum StoreSignIn {
         let executable: URL
         /// It signs in with a token.
         let takesToken: Bool
+        /// Its first launch resets the anisette settings it was installed with.
+        var resetsSettings = false
 
         /// How the user knows it.
         var name: String { kind == .altStore ? AltStorePairingHandoff.appName : "SideStore" }
@@ -105,7 +115,8 @@ enum StoreSignIn {
         }
         guard let binary = try? Data(contentsOf: executable, options: .mappedIfSafe) else { return nil }
         return Store(kind: kind, executable: executable,
-                     takesToken: kind != .altStore && binary.range(of: tokenMarker) != nil)
+                     takesToken: kind != .altStore && binary.range(of: tokenMarker) != nil,
+                     resetsSettings: kind != .altStore && binary.range(of: cleanUpMarker) != nil)
     }
 
     /// True when the app at `path`, unpacked or signed, carries the library
@@ -142,15 +153,18 @@ enum StoreSignIn {
         return (app, store(inAppAt: URL(fileURLWithPath: app)))
     }
 
-    /// Adds the library to `store`, in an unpacked app, before that's signed. If that fails the store stays as it was, and asks for the Apple
-    /// ID as ever.
-    static func addLibrary(to store: Store, log: (String) -> Void) {
+    /// Adds the library to `store`, in an unpacked app, before that's signed:
+    /// for it to open `signedIn`, or only to keep its settings. If that fails
+    /// the store stays as it was, and asks for the Apple ID as ever.
+    static func addLibrary(to store: Store, signedIn: Bool, log: (String) -> Void) {
         do {
             try add(to: store)
-            log("Added SignInCourier to the store, so it opens signed in.")
+            log(signedIn ? "Added SignInCourier to the store, so it opens signed in."
+                         : "Added SignInCourier to the store, so its first launch keeps the anisette settings it's given.")
         } catch {
             try? FileManager.default.removeItem(at: libraryURL(besides: store.executable))
-            log("⚠️ Couldn't have the store open signed in (\(error.localizedDescription)). It asks for the Apple ID instead.")
+            log(signedIn ? "⚠️ Couldn't have the store open signed in (\(error.localizedDescription)). It asks for the Apple ID instead."
+                         : "⚠️ Couldn't add SignInCourier to the store (\(error.localizedDescription)). Its first launch may reset its anisette settings.")
         }
     }
 
@@ -174,6 +188,8 @@ enum StoreSignIn {
         let adsid, token: String
         let token_expires: Double
         let anisette_identifier, anisette_adi_pb: String
+        /// The serial number that identity was made with, "" for none.
+        var anisette_serial: String? = nil
 
         var isWhole: Bool {
             ![server, adsid, token, anisette_identifier, anisette_adi_pb].contains(where: \.isEmpty)
@@ -248,6 +264,13 @@ enum StoreSignIn {
                         "firstName": signIn.account.first_name, "lastName": signIn.account.last_name],
             "team": ["identifier": signIn.team.identifier, "name": signIn.team.name, "type": signIn.team.type],
         ]
+    }
+
+    /// The note for a store that carries the library and isn't handed a sign-in:
+    /// its settings are kept, and it asks for the Apple ID. It holds nothing
+    /// secret, so it may wait for long.
+    static func settingsNote(now: Date = Date()) -> [String: Any] {
+        ["format": 1, "until": now.addingTimeInterval(365 * 86_400), "keeps": true]
     }
 
     /// Whether `data`, an `Account.sideconf`, is one SideStore builds with a
